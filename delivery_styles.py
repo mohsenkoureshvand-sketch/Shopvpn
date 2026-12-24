@@ -18,6 +18,7 @@ STYLE_OPTIONS = [
     ("usage", "📊 نوار مصرف"),
     ("detailed", "📋 کامل و دسته‌بندی‌شده"),
     ("link_only", "🔗 فقط لینک اتصال"),
+    ("buttons", "🧩 دکمه‌ای (مشخصات روی دکمه‌ها)"),
     ("rich", "✨ پیام ریچ تلگرام (جدول و بخش جمع‌شونده)"),
 ]
 STYLE_KEYS = tuple(key for key, _ in STYLE_OPTIONS)
@@ -284,7 +285,41 @@ def _build_link_only(ctx):
     return _fit(head, ctx.link_lines(), lambda ls: "\n\n".join(ls), L(_HINT))
 
 
+def _build_buttons(ctx):
+    """متن ساده؛ مشخصات سرویس روی دکمه‌ها می‌آید (button_card). متن خیلی بلند → سبک کلاسیک."""
+    L, svc = ctx.L, ctx.svc
+    lines = [f"🔑 {ctx.title('اشتراک شما با موفقیت ساخته شد.')}"]
+    if ctx.username:
+        lines += [f"👤 {L('نام کاربری شما')} :", f"<code>{_h(ctx.username)}</code>"]
+    links = []
+    if svc["is_sub"]:
+        if ctx.sub_link_on:
+            links += [svc["sub_url"], *ctx.alternates]
+        if ctx.individual_on:
+            links += svc["configs"]
+    elif ctx.sub_link_on or ctx.individual_on:
+        links += svc["configs"]
+    if links:
+        title = "لینک اشتراک شما" if svc["is_sub"] and ctx.sub_link_on else "لینک اتصال شما"
+        lines += ["", f"🔗 {L(title)}:", ""] + [f"<code>{_h(x)}</code>" for x in links]
+        lines += ["", f"👆🏻 {L('برای کپی کردن لینک، آن را یک بار لمس کنید!')}"]
+    text = "\n".join(lines)
+    return (text, []) if _plain_len(text) <= _CHUNK_LIMIT else None
+
+
+def button_card(svc: dict, sub_link_on: bool, L=None) -> dict:
+    """داده‌ی دکمه‌های سبک «دکمه‌ای»."""
+    ctx = _Ctx(svc, 1, 1, sub_link_on, False, None, L, None, "", "", None)
+    total = ctx.total_b
+    volume = ctx.L(_size(total)) if total else (ctx.L(svc["volume"]) if svc.get("volume") else None)
+    duration = ctx.remaining_time() or (ctx.L(svc["duration"]) if svc.get("duration") else None)
+    url = str(svc.get("sub_url") or "")
+    ok = svc.get("is_sub") and sub_link_on and url.startswith(("https://", "http://"))
+    return {"time": duration, "volume": volume, "url": url if ok else ""}
+
+
 _BUILDERS = {
+    "buttons": _build_buttons,
     "status": _build_status,
     "compact": _build_compact,
     "usage": _build_usage,

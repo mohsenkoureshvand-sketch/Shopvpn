@@ -643,7 +643,7 @@ def build_delivery_message(svc: dict, idx: int, total: int, sub_link_on: bool,
 
 async def prepare_delivery(link: str, product_name: str, idx: int, total: int,
                            db=None, user_tg_id: int = None, header_text=None, panel_type: str = "",
-                           rich_out: dict = None):
+                           rich_out: dict = None, card_out: dict = None):
     """مرحله‌ی مشترک بین بات (aiogram) و پنل وب: جمع‌آوری مشخصات و ساخت کپشن/پیام‌های اضافه."""
     sub_link_on, individual_on = _delivery_flags(db)
     if db is not None and user_tg_id is not None:
@@ -707,6 +707,8 @@ async def prepare_delivery(link: str, product_name: str, idx: int, total: int,
                     style, svc, idx, total, sub_link_on, individual_on, alternates, L, header_text,
                     product_name=product_name, username=username, user_limit=user_limit)
                 if rendered:
+                    if card_out is not None and delivery_styles.normalize_style(style) == "buttons":
+                        card_out.update(delivery_styles.button_card(svc, sub_link_on, L))
                     return rendered
         except Exception:
             logger.warning("ساخت پیام تحویل با سبک انتخابی ناموفق بود؛ سبک کلاسیک استفاده شد.", exc_info=True)
@@ -754,6 +756,26 @@ def delivery_home_markup(db=None, user_tg_id: int = None, extra_rows=None) -> In
     rows = [list(r) for r in (extra_rows or [])]
     rows.append([InlineKeyboardButton(text=label, callback_data=DELIVERY_HOME_CALLBACK)])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def button_card_markup(card: dict, db=None, user_tg_id: int = None) -> InlineKeyboardMarkup:
+    """دکمه‌های سبک «دکمه‌ای». در هر ردیف دوتایی، اول مقدار (چپ) و بعد عنوان (راست) می‌آید."""
+    def L(t):
+        return localized(t, db, user_tg_id) if db is not None and user_tg_id is not None else t
+
+    def btn(text, **kw):
+        return InlineKeyboardButton(text=text, **kw)
+
+    rows = []
+    if card.get("time"):
+        rows.append([btn(card["time"], callback_data="dlv:tv"), btn(L("⏳ زمان اشتراک"), callback_data="dlv:tl")])
+    if card.get("volume"):
+        rows.append([btn(card["volume"], callback_data="dlv:vv"), btn(L("🌐 حجم سرویس"), callback_data="dlv:vl")])
+    rows.append([btn(L("📷 دریافت QR Code"), callback_data="dlv:qr")])
+    if card.get("url"):
+        rows.append([btn(L("📶 وضعیت و راهنمای سرویس"), url=card["url"])])
+    rows.append([btn(L("📚 آموزش نصب"), callback_data="svc_tutorial")])
+    return delivery_home_markup(db, user_tg_id, rows)
 
 
 def delivery_home_markup_dict(db=None, user_tg_id: int = None) -> dict:
@@ -988,7 +1010,14 @@ async def deliver_config_to_user(
 
     for idx, link in enumerate(links, start=1):
         rich_out = {} if (db is not None and rich_message.rich_allowed(db, user_tg_id)) else None
-        caption, extras = await prepare_delivery(link, product_name, idx, total, db=db, user_tg_id=user_tg_id, header_text=header_text, panel_type=delivery_panel_type, rich_out=rich_out)
+        caption, extras = await prepare_delivery(link, product_name, idx, total, db=db, user_tg_id=user_tg_id, header_text=header_text, panel_type=delivery_panel_type, rich_out=rich_out,
+                                                 card_out=(card := {}))
+
+        if card:
+            await _send_html(bot, user_tg_id, caption, reply_markup=button_card_markup(card, db, user_tg_id))
+            if db is not None:
+                await _send_vpn_files(bot, user_tg_id, link, db)
+            continue
 
         if rich_out and rich_out.get("html"):
             qr_only = await qr_bytes_with_fallback(link, db)

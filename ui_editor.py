@@ -5,10 +5,10 @@ import itertools
 import logging
 from collections import OrderedDict
 
-from aiogram import Router
+from aiogram import F, Router
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 from aiogram.filters import Command
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, ReplyKeyboardMarkup
+from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup, Message, ReplyKeyboardMarkup
 
 import ui_overrides as ui
 
@@ -125,6 +125,23 @@ def create_router(state) -> Router:
 
     def is_owner(event):
         return event.from_user and event.from_user.id == s.owner
+
+    # دکمه‌های پیام تحویل (سبک «دکمه‌ای») برای همه‌ی مشتری‌ها
+    @router.callback_query(F.data.startswith("dlv:"))
+    async def delivery_buttons(call: CallbackQuery):
+        if call.data != "dlv:qr":
+            await call.answer()
+            return
+        msg = call.message
+        links = [e.extract_from(msg.text) for e in (getattr(msg, "entities", None) or []) if e.type == "code"]
+        link = next((x for x in links if "://" in x), None)
+        from config_delivery import qr_bytes_with_fallback
+        qr = await qr_bytes_with_fallback(link, s.db) if link else None
+        if not qr:
+            await call.answer("ساخت QR ممکن نشد.", show_alert=True)
+            return
+        await call.answer()
+        await msg.answer_photo(BufferedInputFile(qr, filename="config_qr.png"))
 
     @router.message(Command("ui"), is_owner)
     async def toggle(message: Message):
