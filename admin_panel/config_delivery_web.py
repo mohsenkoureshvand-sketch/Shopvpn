@@ -8,6 +8,9 @@
 """
 
 import asyncio
+import logging
+import ui_overrides
+from config_delivery import button_card_markup, complete_card
 from config_delivery import qr_bytes_with_fallback, build_summary_text, get_post_delivery_media, get_post_delivery_text, prepare_delivery, strip_html, delivery_home_markup_dict
 from admin_panel.telegram_notify import send_message as tg_send, send_photo as tg_send_photo, copy_message as tg_copy_message, send_document_bytes as tg_send_doc, send_sticker as tg_send_sticker
 import delivery_extras
@@ -66,6 +69,9 @@ async def _send_tutorial_picker_web(bot_token: str, user_tg_id: int, db) -> None
         )
     except Exception:
         pass
+
+
+logger = logging.getLogger(__name__)
 
 
 async def deliver_config_to_user_web(
@@ -136,7 +142,27 @@ async def deliver_config_to_user_web(
             pass
 
     for idx, link in enumerate(links, start=1):
-        caption, extras = await prepare_delivery(link, product_name, idx, total, db=db, user_tg_id=user_tg_id, panel_type=delivery_panel_type)
+        caption, extras = await prepare_delivery(link, product_name, idx, total, db=db, user_tg_id=user_tg_id, panel_type=delivery_panel_type,
+                                                 card_out=(card := {}))
+
+        if card:  # سبک «دکمه‌ای»: همان دکمه‌های داخل بات، برای خرید از مینی‌اپ و پنل وب
+            await asyncio.to_thread(complete_card, card, db, order_id, user_tg_id)
+            markup = button_card_markup(card, db, user_tg_id).model_dump(exclude_none=True)
+            try:
+                rules, extra_buttons = await asyncio.to_thread(ui_overrides.load, db)
+                rows = markup["inline_keyboard"]
+                layout = await asyncio.to_thread(ui_overrides.get_layout, db, ui_overrides.screen_id(rows))
+                markup["inline_keyboard"] = ui_overrides.apply(rows, rules, extra_buttons, True, layout)
+            except Exception:
+                logger.warning("اعمال تنظیم دکمه‌ها روی پیام تحویل وب ناموفق بود.", exc_info=True)
+            await _send_html(caption, reply_markup=markup)
+            if db is not None:
+                try:
+                    for f in await delivery_extras.collect_vpn_files(db, link):
+                        await tg_send_doc(bot_token, user_tg_id, f["content"], f["filename"], f["label"][:200])
+                except Exception:
+                    pass
+            continue
 
         sent = False
         home_markup = delivery_home_markup_dict(db, user_tg_id)
