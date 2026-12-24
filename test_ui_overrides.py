@@ -21,6 +21,12 @@ class UiOverridesTest(unittest.TestCase):
         out = ui.apply([[{"text": "Buy"}]], {"txt:Buy": {"label": "X", "style": "primary"}}, [], inline=False)
         self.assertEqual(out, [[{"text": "Buy", "style": "primary"}]])
 
+    def test_layout(self):
+        rows = [[{"text": c, "callback_data": c}] for c in "abcde"]
+        out = ui.apply(rows, {}, [], layout={"order": ["cb:c"], "cols": ui.parse_cols("۳ 2")})
+        self.assertEqual([[b["text"] for b in r] for r in out], [["c", "a", "b"], ["d", "e"]])
+        self.assertEqual(ui.parse_cols("9"), "")
+
 
 if __name__ == "__main__":
     unittest.main()

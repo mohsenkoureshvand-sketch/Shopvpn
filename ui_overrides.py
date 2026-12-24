@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Per-button overrides (style, label, visibility) and extra buttons. No aiogram import."""
+import json
 import re
 
 STYLES = ("primary", "success", "danger")
@@ -25,6 +26,48 @@ def init(db) -> None:
         c.execute("CREATE TABLE IF NOT EXISTS ui_rules (key TEXT PRIMARY KEY, style TEXT, label TEXT, hidden INTEGER DEFAULT 0)")
         c.execute("CREATE TABLE IF NOT EXISTS ui_extra (id INTEGER PRIMARY KEY, screen TEXT, text TEXT, kind TEXT, value TEXT, style TEXT)")
 
+        c.execute("CREATE TABLE IF NOT EXISTS ui_layout (screen TEXT PRIMARY KEY, ord TEXT, cols TEXT)")
+
+
+def get_layout(db, screen: str) -> dict:
+    with db._get_conn() as c:
+        r = c.execute("SELECT ord, cols FROM ui_layout WHERE screen=?", (screen,)).fetchone()
+    return {"order": json.loads(r[0] or "[]"), "cols": r[1] or ""} if r else {"order": [], "cols": ""}
+
+
+def set_layout(db, screen: str, order: list, cols: str) -> None:
+    with db._get_conn() as c:
+        c.execute("INSERT OR REPLACE INTO ui_layout (screen, ord, cols) VALUES (?, ?, ?)",
+                  (screen, json.dumps(order, ensure_ascii=False), cols))
+
+
+def parse_cols(text: str) -> str:
+    """'3 2 1' (Persian digits allowed) -> '3,2,1'. Returns '' if invalid. Telegram allows 1..8."""
+    parts = re.split(r"[\s,\u060c-]+", text.strip())
+    if parts and all(p.isdecimal() and 1 <= int(p) <= 8 for p in parts):
+        return ",".join(str(int(p)) for p in parts)
+    return ""
+
+
+def arrange(rows: list, layout: dict) -> list:
+    """Reorder buttons and regroup them; the last number of the pattern repeats."""
+    if not layout or not (layout["order"] or layout["cols"]):
+        return rows
+    flat = [b for r in rows for b in r]
+    if layout["order"]:
+        rank = {k: i for i, k in enumerate(layout["order"])}
+        flat.sort(key=lambda b: rank.get(raw_key(b), len(rank)))  # stable: new buttons go last
+    if not layout["cols"]:
+        it = iter(flat)
+        return [[next(it) for _ in r] for r in rows]
+    sizes = [int(n) for n in layout["cols"].split(",")]
+    out, i = [], 0
+    while flat:
+        n = sizes[min(i, len(sizes) - 1)]
+        out.append(flat[:n])
+        flat, i = flat[n:], i + 1
+    return out
+
 
 def load(db):
     with db._get_conn() as c:
@@ -49,7 +92,7 @@ def screen_id(rows: list) -> str:
     return ""
 
 
-def apply(rows: list, rules: dict, extra: list, inline: bool = True) -> list:
+def apply(rows: list, rules: dict, extra: list, inline: bool = True, layout: dict = None) -> list:
     """rows: list of rows of button dicts (as sent to Telegram). Returns a new list."""
     out = []
     for row in rows:
@@ -80,4 +123,5 @@ def apply(rows: list, rules: dict, extra: list, inline: bool = True) -> list:
                 if e["style"] in STYLES:
                     b["style"] = e["style"]
                 out.append([b])
+        out = arrange(out, layout)
     return out

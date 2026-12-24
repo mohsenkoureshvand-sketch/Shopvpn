@@ -63,7 +63,8 @@ class OverrideMiddleware(BaseRequestMiddleware):
         while len(self.s.seen) > 200:
             self.s.seen.popitem(last=False)
         rules, extra = ui.load(self.s.db)
-        new = ui.apply(rows, rules, extra, inline)
+        layout = ui.get_layout(self.s.db, ui.screen_id(rows))
+        new = ui.apply(rows, rules, extra, inline, layout)
         if self.s.editing and rows and str(getattr(method, "chat_id", "")) == str(self.s.owner):
             text = "✏️ ویرایش دکمه‌های این صفحه"
             sid = self.s.snapshot(rows)
@@ -91,6 +92,8 @@ def _screen_kb(s, sid):
     for e in extra:
         if e["screen"] == ui.screen_id(s.snaps[sid]):
             rows.append([(f"🗑 حذف «{e['text']}»", f"uie:d:{sid}:{e['id']}")])
+    rows.append([("▦ تعداد دکمه در هر ردیف", f"uie:c:{sid}")])
+    rows.append([("♻️ چیدمان پیش‌فرض", f"uie:z:{sid}")])
     rows.append([("➕ دکمه لینک", f"uie:u:{sid}"), ("➕ میانبر", f"uie:m:{sid}")])
     return _kb(rows)
 
@@ -101,6 +104,7 @@ def _button_kb(sid, i, scope):
         [("🔵 آبی", base % "primary"), ("🟢 سبز", base % "success")],
         [("🔴 قرمز", base % "danger"), ("⚪️ ساده", base % "none")],
         [("🙈 خاموش", base % "off"), ("👁 روشن", base % "on")],
+        [("⬆️ جلوتر", base % "up"), ("⬇️ عقب‌تر", base % "down")],
         [("✏️ تغییر متن", base % "name"), ("♻️ پیش‌فرض", base % "reset")],
         [("دامنه: " + ("همه دکمه‌های مشابه" if scope == "p" else "فقط همین دکمه"),
           f"uie:b:{sid}:{i}:{'x' if scope == 'p' else 'p'}")],
@@ -127,6 +131,7 @@ def create_router(state) -> Router:
         with s.db._get_conn() as c:
             c.execute("DELETE FROM ui_rules")
             c.execute("DELETE FROM ui_extra")
+            c.execute("DELETE FROM ui_layout")
         s.pending = None
         await message.answer("همه تغییرات دکمه‌ها به حالت اول برگشت.")
 
@@ -137,6 +142,12 @@ def create_router(state) -> Router:
         text = message.text.strip()
         if kind == "name":
             ui.set_rule(s.db, arg, label=text[:64])
+        elif kind == "cols":
+            cols = ui.parse_cols(text)
+            if not cols:
+                await message.answer("فقط عدد ۱ تا ۸ با فاصله بفرستید؛ مثلا: 3 2 1")
+                return
+            ui.set_layout(s.db, arg, ui.get_layout(s.db, arg)["order"], cols)
         else:  # url: "title | https://..."
             title, _, url = (p.strip() for p in text.partition("|"))
             if not title or not url.startswith(("https://", "http://", "tg://")) or " " in url:
@@ -162,6 +173,12 @@ def create_router(state) -> Router:
             with s.db._get_conn() as c:
                 c.execute("DELETE FROM ui_extra WHERE id=?", (int(rest[0]),))
             await call.message.edit_reply_markup(reply_markup=_screen_kb(s, sid))
+        elif action == "c":
+            s.pending = ("cols", screen)
+            await call.message.answer("تعداد دکمه در هر ردیف را بفرستید.\n3 یعنی همه ردیف‌ها سه‌تایی\n3 2 1 یعنی ردیف اول ۳، دوم ۲، بقیه ۱")
+        elif action == "z":
+            ui.set_layout(s.db, screen, [], "")
+            await call.message.answer("چیدمان به حالت اول برگشت ✅")
         elif action == "u":
             s.pending = ("url", screen)
             await call.message.answer("بفرستید: عنوان | لینک")
@@ -190,6 +207,20 @@ def create_router(state) -> Router:
                 ui.set_rule(s.db, key, style=action)
             elif action in ("off", "on"):
                 ui.set_rule(s.db, key, hidden=int(action == "off"))
+            elif action in ("up", "down"):
+                rules, extra = ui.load(s.db)
+                layout = ui.get_layout(s.db, screen)
+                # ترتیب فعلی همه‌ی دکمه‌ها (اصلی + اضافه‌شده)
+                all_rows = [list(r) for r in rows] + [
+                    [{"text": e["text"], ("url" if e["kind"] == "url" else "callback_data"): e["value"]}]
+                    for e in extra if e["screen"] == screen]
+                order = [ui.raw_key(b) for r in ui.arrange(all_rows, {"order": layout["order"], "cols": ""}) for b in r]
+                pos = order.index(ui.raw_key(btn))
+                new_pos = max(0, min(len(order) - 1, pos + (-1 if action == "up" else 1)))
+                order.insert(new_pos, order.pop(pos))
+                ui.set_layout(s.db, screen, order, layout["cols"])
+                await call.answer(f"جایگاه {new_pos + 1} از {len(order)}")
+                return
             elif action == "name":
                 if key.startswith("txt:"):
                     await call.answer("متن دکمه‌های پایین صفحه را از پنل مدیریت تغییر دهید.", show_alert=True)
