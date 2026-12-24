@@ -23,6 +23,8 @@ class _State:
         self.snaps = OrderedDict()     # id -> original rows of one screen
         self.seen = OrderedDict()      # callback_data -> text (for shortcuts)
         self.ids = itertools.count(1)
+        self.reply_sids = set()        # snapshots of bottom (reply) keyboards
+        self.reply_rows = None         # last bottom keyboard shown to the owner
         ui.init(db)
 
     def snapshot(self, rows):
@@ -31,6 +33,9 @@ class _State:
         while len(self.snaps) > 100:
             self.snaps.popitem(last=False)
         return sid
+
+    def screen(self, sid):
+        return ui.screen_id(self.snaps[sid], sid not in self.reply_sids)
 
 
 class OverrideMiddleware(BaseRequestMiddleware):
@@ -63,7 +68,9 @@ class OverrideMiddleware(BaseRequestMiddleware):
         while len(self.s.seen) > 200:
             self.s.seen.popitem(last=False)
         rules, extra = ui.load(self.s.db)
-        layout = ui.get_layout(self.s.db, ui.screen_id(rows))
+        if not inline and str(getattr(method, "chat_id", "")) == str(self.s.owner):
+            self.s.reply_rows = rows
+        layout = ui.get_layout(self.s.db, ui.screen_id(rows, inline))
         new = ui.apply(rows, rules, extra, inline, layout)
         if self.s.editing and rows and str(getattr(method, "chat_id", "")) == str(self.s.owner):
             text = "✏️ ویرایش دکمه‌های این صفحه"
@@ -90,7 +97,7 @@ def _screen_kb(s, sid):
         hidden = (rules.get(key) or rules.get(ui.pattern_key(key)) or {}).get("hidden")
         rows.append([(("🚫 " if hidden else "") + b["text"], f"uie:b:{sid}:{i}:x")])
     for e in extra:
-        if e["screen"] == ui.screen_id(s.snaps[sid]):
+        if e["screen"] == s.screen(sid):
             rows.append([(f"🗑 حذف «{e['text']}»", f"uie:d:{sid}:{e['id']}")])
     rows.append([("▦ تعداد دکمه در هر ردیف", f"uie:c:{sid}")])
     rows.append([("♻️ چیدمان پیش‌فرض", f"uie:z:{sid}")])
@@ -125,6 +132,29 @@ def create_router(state) -> Router:
         await message.answer(
             "حالت ویرایش روشن شد. حالا /start بزنید و زیر هر صفحه دکمه ✏️ را ببینید."
             if s.editing else "حالت ویرایش خاموش شد.")
+
+    @router.message(Command("uimenu"), is_owner)
+    async def bottom_menu(message: Message):
+        if not s.reply_rows:
+            await message.answer("اول /start بزنید تا منوی پایین صفحه نمایش داده شود، بعد /uimenu.")
+            return
+        sid = s.snapshot(s.reply_rows)
+        s.reply_sids.add(sid)
+        await message.answer("دکمه‌های منوی اصلی (بعد از تغییر /start بزنید):", reply_markup=_screen_kb(s, sid))
+
+    def bottom_extra(message: Message):
+        if not message.text or message.chat.type != "private":
+            return False
+        for e in ui.load(s.db)[1]:
+            if e["screen"].startswith("reply:") and e["text"] == message.text:
+                return {"extra": e}
+        return False
+
+    # A button added to the bottom menu answers with the matching inline button.
+    @router.message(bottom_extra)
+    async def open_extra(message: Message, extra: dict):
+        await message.answer(html.escape(extra["text"]), reply_markup=InlineKeyboardMarkup.model_validate(
+            {"inline_keyboard": [[ui.extra_button(extra)]]}))
 
     @router.message(Command("uireset"), is_owner)
     async def reset_all(message: Message):
@@ -166,7 +196,8 @@ def create_router(state) -> Router:
             await call.answer("این منو قدیمی است؛ صفحه را دوباره باز کنید.", show_alert=True)
             return
         rows = s.snaps[sid]
-        screen = ui.screen_id(rows)
+        screen = s.screen(sid)
+        inline = sid not in s.reply_sids
         if action == "s":
             await call.message.answer("کدام دکمه؟", reply_markup=_screen_kb(s, sid))
         elif action == "d":
@@ -212,7 +243,7 @@ def create_router(state) -> Router:
                 layout = ui.get_layout(s.db, screen)
                 # ترتیب فعلی همه‌ی دکمه‌ها (اصلی + اضافه‌شده)
                 all_rows = [list(r) for r in rows] + [
-                    [{"text": e["text"], ("url" if e["kind"] == "url" else "callback_data"): e["value"]}]
+                    [ui.extra_button(e, inline)]
                     for e in extra if e["screen"] == screen]
                 order = [ui.raw_key(b) for r in ui.arrange(all_rows, {"order": layout["order"], "cols": ""}) for b in r]
                 pos = order.index(ui.raw_key(btn))
@@ -222,7 +253,7 @@ def create_router(state) -> Router:
                 await call.answer(f"جایگاه {new_pos + 1} از {len(order)}")
                 return
             elif action == "name":
-                if key.startswith("txt:"):
+                if not inline:
                     await call.answer("متن دکمه‌های پایین صفحه را از پنل مدیریت تغییر دهید.", show_alert=True)
                     return
                 s.pending = ("name", key)

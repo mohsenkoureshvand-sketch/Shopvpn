@@ -27,6 +27,12 @@ class UiOverridesTest(unittest.TestCase):
         self.assertEqual([[b["text"] for b in r] for r in out], [["c", "a", "b"], ["d", "e"]])
         self.assertEqual(ui.parse_cols("9"), "")
 
+    def test_bottom_menu(self):
+        rows = [[{"text": "Buy"}], [{"text": "Help"}]]
+        extra = [{"screen": "reply:txt:Buy", "text": "Site", "kind": "url", "value": "https://x.io", "style": None}]
+        out = ui.apply(rows, {}, extra, inline=False, layout={"order": [], "cols": "1,2"})
+        self.assertEqual(out, [[{"text": "Buy"}], [{"text": "Help"}, {"text": "Site"}]])
+
 
 if __name__ == "__main__":
     unittest.main()

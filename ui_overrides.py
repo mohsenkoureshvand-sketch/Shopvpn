@@ -85,11 +85,20 @@ def set_rule(db, key: str, **changes) -> None:
             c.execute(f"UPDATE ui_rules SET {col}=? WHERE key=?", (val, key))
 
 
-def screen_id(rows: list) -> str:
+def screen_id(rows: list, inline: bool = True) -> str:
     for row in rows:
         for b in row:
-            return pattern_key(raw_key(b))
+            return ("" if inline else "reply:") + pattern_key(raw_key(b))
     return ""
+
+
+def extra_button(e: dict, inline: bool = True) -> dict:
+    b = {"text": e["text"]}
+    if inline:
+        b["url" if e["kind"] == "url" else "callback_data"] = e["value"]
+    if e["style"] in STYLES:
+        b["style"] = e["style"]
+    return b
 
 
 def apply(rows: list, rules: dict, extra: list, inline: bool = True, layout: dict = None) -> list:
@@ -115,13 +124,6 @@ def apply(rows: list, rules: dict, extra: list, inline: bool = True, layout: dic
             new_row.append(b)
         if new_row:
             out.append(new_row)
-    if inline:
-        sid = screen_id(rows)
-        for e in extra:
-            if e["screen"] == sid:
-                b = {"text": e["text"], ("url" if e["kind"] == "url" else "callback_data"): e["value"]}
-                if e["style"] in STYLES:
-                    b["style"] = e["style"]
-                out.append([b])
-        out = arrange(out, layout)
-    return out
+    sid = screen_id(rows, inline)
+    out += [[extra_button(e, inline)] for e in extra if e["screen"] == sid]
+    return arrange(out, layout)
