@@ -17,6 +17,7 @@ import time
 
 from aiogram import Bot, Dispatcher
 import premium_emoji
+import ui_editor
 import widgets
 import plan_compare
 import rich_message
@@ -514,6 +515,8 @@ class BotManager:
             fsm_storage = MemoryStorage()
         dp = widgets.WidgetDispatcher(storage=fsm_storage)
         dp.widget_hub = widgets.WidgetHub(db)
+        # اولین روتر: ویرایشگر دکمه‌ها (/ui) فقط برای مالک
+        ui_editor.install(bot, dp, db, owner_id)
         dp.include_router(widgets.create_router(db))
         dp.include_router(rich_message.create_router(db))
         dp.include_router(plan_compare.create_router(db))

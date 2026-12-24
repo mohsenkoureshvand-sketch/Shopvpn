@@ -1,0 +1,210 @@
+# -*- coding: utf-8 -*-
+"""Owner-only in-chat button editor (/ui) and the outgoing-keyboard middleware."""
+import html
+import itertools
+import logging
+from collections import OrderedDict
+
+from aiogram import Router
+from aiogram.client.session.middlewares.base import BaseRequestMiddleware
+from aiogram.filters import Command
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, ReplyKeyboardMarkup
+
+import ui_overrides as ui
+
+log = logging.getLogger("ui_editor")
+
+
+class _State:
+    def __init__(self, db, owner_id):
+        self.db, self.owner = db, int(owner_id)
+        self.editing = False
+        self.pending = None            # waiting for a text from the owner
+        self.snaps = OrderedDict()     # id -> original rows of one screen
+        self.seen = OrderedDict()      # callback_data -> text (for shortcuts)
+        self.ids = itertools.count(1)
+        ui.init(db)
+
+    def snapshot(self, rows):
+        sid = str(next(self.ids))
+        self.snaps[sid] = rows
+        while len(self.snaps) > 100:
+            self.snaps.popitem(last=False)
+        return sid
+
+
+class OverrideMiddleware(BaseRequestMiddleware):
+    def __init__(self, state):
+        self.s = state
+
+    async def __call__(self, make_request, bot, method):
+        try:
+            method = self._rewrite(method)
+        except Exception:  # a broken rule must never stop the bot from answering
+            log.exception("button override failed")
+        return await make_request(bot, method)
+
+    def _rewrite(self, method):
+        markup = getattr(method, "reply_markup", None)
+        if isinstance(markup, InlineKeyboardMarkup):
+            field, inline = "inline_keyboard", True
+        elif isinstance(markup, ReplyKeyboardMarkup):
+            field, inline = "keyboard", False
+        else:
+            return method
+        rows = [[b.model_dump(exclude_none=True) for b in row] for row in getattr(markup, field)]
+        if any(b.get("callback_data", "").startswith("uie:") for row in rows for b in row):
+            return method
+        for row in rows:
+            for b in row:
+                data = b.get("callback_data", "")
+                if data and ui.pattern_key("cb:" + data) == "cb:" + data:
+                    self.s.seen[data] = b.get("text", data)
+        while len(self.s.seen) > 200:
+            self.s.seen.popitem(last=False)
+        rules, extra = ui.load(self.s.db)
+        new = ui.apply(rows, rules, extra, inline)
+        if self.s.editing and rows and str(getattr(method, "chat_id", "")) == str(self.s.owner):
+            text = "✏️ ویرایش دکمه‌های این صفحه"
+            sid = self.s.snapshot(rows)
+            new.append([{"text": text, "callback_data": f"uie:s:{sid}"}] if inline else [])
+            new = [r for r in new if r]
+        if new == rows or (not inline and not new):
+            return method
+        data = markup.model_dump(exclude_none=True)
+        data[field] = new
+        return method.model_copy(update={"reply_markup": type(markup).model_validate(data)})
+
+
+def _kb(rows):
+    return InlineKeyboardMarkup.model_validate(
+        {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in row] for row in rows]})
+
+
+def _screen_kb(s, sid):
+    rules, extra = ui.load(s.db)
+    rows, flat = [], [b for r in s.snaps[sid] for b in r]
+    for i, b in enumerate(flat):
+        key = ui.raw_key(b)
+        hidden = (rules.get(key) or rules.get(ui.pattern_key(key)) or {}).get("hidden")
+        rows.append([(("🚫 " if hidden else "") + b["text"], f"uie:b:{sid}:{i}:x")])
+    for e in extra:
+        if e["screen"] == ui.screen_id(s.snaps[sid]):
+            rows.append([(f"🗑 حذف «{e['text']}»", f"uie:d:{sid}:{e['id']}")])
+    rows.append([("➕ دکمه لینک", f"uie:u:{sid}"), ("➕ میانبر", f"uie:m:{sid}")])
+    return _kb(rows)
+
+
+def _button_kb(sid, i, scope):
+    base = f"uie:%s:{sid}:{i}:{scope}"
+    return _kb([
+        [("🔵 آبی", base % "primary"), ("🟢 سبز", base % "success")],
+        [("🔴 قرمز", base % "danger"), ("⚪️ ساده", base % "none")],
+        [("🙈 خاموش", base % "off"), ("👁 روشن", base % "on")],
+        [("✏️ تغییر متن", base % "name"), ("♻️ پیش‌فرض", base % "reset")],
+        [("دامنه: " + ("همه دکمه‌های مشابه" if scope == "p" else "فقط همین دکمه"),
+          f"uie:b:{sid}:{i}:{'x' if scope == 'p' else 'p'}")],
+        [("⬅️ بازگشت", f"uie:s:{sid}")],
+    ])
+
+
+def create_router(state) -> Router:
+    router = Router(name="ui_editor")
+    s = state
+
+    def is_owner(event):
+        return event.from_user and event.from_user.id == s.owner
+
+    @router.message(Command("ui"), is_owner)
+    async def toggle(message: Message):
+        s.editing, s.pending = not s.editing, None
+        await message.answer(
+            "حالت ویرایش روشن شد. حالا /start بزنید و زیر هر صفحه دکمه ✏️ را ببینید."
+            if s.editing else "حالت ویرایش خاموش شد.")
+
+    @router.message(Command("uireset"), is_owner)
+    async def reset_all(message: Message):
+        with s.db._get_conn() as c:
+            c.execute("DELETE FROM ui_rules")
+            c.execute("DELETE FROM ui_extra")
+        s.pending = None
+        await message.answer("همه تغییرات دکمه‌ها به حالت اول برگشت.")
+
+    @router.message(lambda m: s.pending and is_owner(m) and m.chat.type == "private"
+                    and m.text and not m.text.startswith("/"))
+    async def receive_text(message: Message):
+        kind, arg = s.pending
+        text = message.text.strip()
+        if kind == "name":
+            ui.set_rule(s.db, arg, label=text[:64])
+        else:  # url: "title | https://..."
+            title, _, url = (p.strip() for p in text.partition("|"))
+            if not title or not url.startswith(("https://", "http://", "tg://")) or " " in url:
+                await message.answer("قالب درست: عنوان | https://example.com")
+                return
+            with s.db._get_conn() as c:
+                c.execute("INSERT INTO ui_extra (screen, text, kind, value) VALUES (?, ?, 'url', ?)",
+                          (arg, title[:64], url))
+        s.pending = None
+        await message.answer("ذخیره شد ✅ صفحه را دوباره باز کنید.")
+
+    @router.callback_query(lambda c: c.data and c.data.startswith("uie:"), is_owner)
+    async def edit(call: CallbackQuery):
+        _, action, sid, *rest = call.data.split(":")
+        if sid not in s.snaps:
+            await call.answer("این منو قدیمی است؛ صفحه را دوباره باز کنید.", show_alert=True)
+            return
+        rows = s.snaps[sid]
+        screen = ui.screen_id(rows)
+        if action == "s":
+            await call.message.answer("کدام دکمه؟", reply_markup=_screen_kb(s, sid))
+        elif action == "d":
+            with s.db._get_conn() as c:
+                c.execute("DELETE FROM ui_extra WHERE id=?", (int(rest[0]),))
+            await call.message.edit_reply_markup(reply_markup=_screen_kb(s, sid))
+        elif action == "u":
+            s.pending = ("url", screen)
+            await call.message.answer("بفرستید: عنوان | لینک")
+        elif action == "m":
+            choices = [[(t, f"uie:a:{sid}:{n}")] for n, (d, t) in enumerate(list(s.seen.items())[:40])
+                       if len(d) <= 64]
+            s.pending = None
+            s.shortcuts = list(s.seen.items())
+            await call.message.answer("میانبر به کدام بخش؟", reply_markup=_kb(choices))
+        elif action == "a":
+            value, title = s.shortcuts[int(rest[0])]
+            with s.db._get_conn() as c:
+                c.execute("INSERT INTO ui_extra (screen, text, kind, value) VALUES (?, ?, 'cb', ?)",
+                          (screen, title, value))
+            await call.message.answer("اضافه شد ✅")
+        else:
+            i, scope = int(rest[0]), rest[1]
+            btn = [b for r in rows for b in r][i]
+            key = ui.raw_key(btn)
+            if scope == "p":
+                key = ui.pattern_key(key)
+            if action == "b":
+                await call.message.edit_text(f"دکمه: {html.escape(btn['text'])}",
+                                             reply_markup=_button_kb(sid, i, scope))
+            elif action in ("primary", "success", "danger", "none"):
+                ui.set_rule(s.db, key, style=action)
+            elif action in ("off", "on"):
+                ui.set_rule(s.db, key, hidden=int(action == "off"))
+            elif action == "name":
+                if key.startswith("txt:"):
+                    await call.answer("متن دکمه‌های پایین صفحه را از پنل مدیریت تغییر دهید.", show_alert=True)
+                    return
+                s.pending = ("name", key)
+                await call.message.answer("متن جدید دکمه را بفرستید:")
+            elif action == "reset":
+                with s.db._get_conn() as c:
+                    c.execute("DELETE FROM ui_rules WHERE key=?", (key,))
+        await call.answer()
+
+    return router
+
+
+def install(bot, dp, db, owner_id) -> None:
+    state = _State(db, owner_id)
+    bot.session.middleware(OverrideMiddleware(state))
+    dp.include_router(create_router(state))

@@ -1,0 +1,26 @@
+import unittest
+import ui_overrides as ui
+
+
+class UiOverridesTest(unittest.TestCase):
+    rows = [[{"text": "A", "callback_data": "prod:1"}, {"text": "B", "callback_data": "prod:2"}]]
+
+    def test_pattern_and_exact_rules(self):
+        rules = {"cb:prod:#": {"style": "success"}, "cb:prod:2": {"style": "danger", "label": "Z"}}
+        out = ui.apply(self.rows, rules, [])
+        self.assertEqual([b["style"] for b in out[0]], ["success", "danger"])
+        self.assertEqual(out[0][1]["text"], "Z")
+        self.assertNotIn("style", self.rows[0][0])
+
+    def test_hide_and_extra(self):
+        extra = [{"screen": "cb:prod:#", "text": "L", "kind": "url", "value": "https://x.io", "style": None}]
+        out = ui.apply(self.rows, {"cb:prod:#": {"hidden": 1}}, extra)
+        self.assertEqual(out, [[{"text": "L", "url": "https://x.io"}]])
+
+    def test_reply_keyboard_is_not_renamed(self):
+        out = ui.apply([[{"text": "Buy"}]], {"txt:Buy": {"label": "X", "style": "primary"}}, [], inline=False)
+        self.assertEqual(out, [[{"text": "Buy", "style": "primary"}]])
+
+
+if __name__ == "__main__":
+    unittest.main()

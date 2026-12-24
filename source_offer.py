@@ -10,13 +10,14 @@ import html
 import os
 
 OFFICIAL_REPO = "https://github.com/mehdirafatpanah/Shopvpn"
+MODIFIED_REPO = "https://github.com/mohsenkoureshvand-sketch/Shopvpn"
 LICENSE_NAME = "ShopVPN Source-Available Network Copyleft License 1.0"
 
 
 def source_url() -> str:
     url = (os.getenv("SHOPVPN_SOURCE_URL") or "").strip()
     if not url.lower().startswith(("https://", "http://")):
-        url = OFFICIAL_REPO
+        url = MODIFIED_REPO
     return url
 
 
