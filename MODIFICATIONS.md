@@ -9,4 +9,6 @@ Modified by mohsenkoureshvand-sketch on 2026-12-25, under the same license (see 
 
 2026-12-25: button-card delivery style (10.6.0.3).
 
+2026-12-25: button card on mini app / web purchases, volume/time fallback (10.6.0.4).
+
 Changes: owner-only button editor (/ui), install/update/source addresses point to this fork.

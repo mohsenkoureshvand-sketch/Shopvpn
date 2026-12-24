@@ -33,6 +33,13 @@ class UiOverridesTest(unittest.TestCase):
         out = ui.apply(rows, {}, extra, inline=False, layout={"order": [], "cols": "1,2"})
         self.assertEqual(out, [[{"text": "Buy"}], [{"text": "Help"}, {"text": "Site"}]])
 
+    def test_card_fallback(self):
+        import delivery_styles as ds
+        card = ds.fill_card({}, {}, {"duration_days": 30})
+        self.assertEqual(card, {})
+        card = ds.fill_card({"time": None}, {}, {"auto_provision_volume_gb": 5, "duration_days": 10})
+        self.assertEqual(card, {"time": "10 روز", "volume": "5 گیگ"})
+
 
 if __name__ == "__main__":
     unittest.main()

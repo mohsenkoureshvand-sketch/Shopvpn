@@ -318,6 +318,20 @@ def button_card(svc: dict, sub_link_on: bool, L=None) -> dict:
     return {"time": duration, "volume": volume, "url": url if ok else ""}
 
 
+def fill_card(card: dict, order: dict, product: dict, L=None) -> dict:
+    """اگر پنل حجم/مدت را نداد، از سفارش/محصول برمی‌دارد؛ چیزی حدس زده نمی‌شود.
+    duration_days محصول فقط برای محصول ساخت خودکار معتبر است (ستون پیش‌فرض ۳۰ دارد)."""
+    L = L or (lambda t: t)
+    auto_gb = product.get("auto_provision_volume_gb")
+    volume = order.get("custom_volume_gb") or auto_gb
+    days = order.get("custom_duration_days") or (product.get("duration_days") if auto_gb else None)
+    if not card.get("volume") and volume:
+        card["volume"] = L(f"{float(volume):g} گیگ")
+    if not card.get("time") and days:
+        card["time"] = f"{int(days)} {L('روز')}"
+    return card
+
+
 _BUILDERS = {
     "buttons": _build_buttons,
     "status": _build_status,

@@ -778,6 +778,19 @@ def button_card_markup(card: dict, db=None, user_tg_id: int = None) -> InlineKey
     return delivery_home_markup(db, user_tg_id, rows)
 
 
+def complete_card(card: dict, db, order_id, user_tg_id=None) -> None:
+    """حجم/مدتِ جاافتاده‌ی کارت دکمه‌ای را از روی سفارش پر می‌کند."""
+    if db is None or not order_id:
+        return
+    try:
+        order = db.get_order(int(order_id))
+        product = db.get_product(int(order["product_id"])) if order else None
+        L = (lambda t: localized(t, db, user_tg_id)) if user_tg_id is not None else None
+        delivery_styles.fill_card(card, dict(order or {}), dict(product or {}), L)
+    except Exception:
+        logger.debug("تکمیل مشخصات دکمه‌ها ناموفق بود.", exc_info=True)
+
+
 def delivery_home_markup_dict(db=None, user_tg_id: int = None) -> dict:
     """همان دکمه به‌صورت دیکشنری خام Bot API (برای پنل وب که نمونه‌ی aiogram ندارد)."""
     label = localized(DELIVERY_HOME_LABEL, db, user_tg_id) if db is not None and user_tg_id is not None else DELIVERY_HOME_LABEL
@@ -1014,6 +1027,7 @@ async def deliver_config_to_user(
                                                  card_out=(card := {}))
 
         if card:
+            await asyncio.to_thread(complete_card, card, db, order_id, user_tg_id)
             await _send_html(bot, user_tg_id, caption, reply_markup=button_card_markup(card, db, user_tg_id))
             if db is not None:
                 await _send_vpn_files(bot, user_tg_id, link, db)
