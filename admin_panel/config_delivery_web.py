@@ -9,6 +9,7 @@
 
 import asyncio
 import logging
+import sticker_rules
 import ui_overrides
 from config_delivery import button_card_markup, complete_card
 from config_delivery import qr_bytes_with_fallback, build_summary_text, get_post_delivery_media, get_post_delivery_text, prepare_delivery, strip_html, delivery_home_markup_dict
@@ -93,6 +94,13 @@ async def deliver_config_to_user_web(
         if db.gift_mark_order_delivered(order_id):
             await tg_send(bot_token, user_tg_id, "✅ خرید انجام شد و کانفیگ داخل کارت هدیه قرار گرفت. کارت را از «کیف پول ← 🎁 کارت هدیه ← کارت‌های من» ببینید و برای گیرنده بفرستید.")
         return
+    if db is not None:  # استیکر قبل از پیام تحویل (خرید از مینی‌اپ / تأیید از پنل وب)
+        try:
+            sticker_id = await asyncio.to_thread(sticker_rules.find, db, "delivery:sale")
+            if sticker_id:
+                await tg_send_sticker(bot_token, user_tg_id, sticker_id)
+        except Exception:
+            logger.warning("ارسال استیکر تحویل ناموفق بود.", exc_info=True)
     if db is not None and order_id:
         from config_delivery import panel_account_messages
         panel_msgs = await asyncio.to_thread(panel_account_messages, db, order_id, product_name)
