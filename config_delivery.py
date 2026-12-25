@@ -996,6 +996,8 @@ async def deliver_config_to_user(
     (نسخه‌ی aiogram - برای فراخوانی از داخل خودِ بات. برای پنل وب مستقل از
     admin_panel.config_delivery_web.deliver_config_to_user_web استفاده کن.)
     """
+    import stickers  # استیکر قبل از پیام تحویل
+    await stickers.send_delivery(bot, db, user_tg_id, is_test)
     if db is not None and order_id is not None:
         from gift_card_handlers import deliver_gift_order
         if await deliver_gift_order(bot, db, order_id):

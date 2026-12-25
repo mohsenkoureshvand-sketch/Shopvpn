@@ -41,6 +41,8 @@ ADMIN_COMMANDS = (
     ("uimenu", "ویرایش منوی پایین", "Edit bottom menu", LEVEL_SENIOR, False, False, "فقط مالک"),
     ("uicommands", "انتخاب دکمه‌های منوی /", "Choose slash menu items", LEVEL_SENIOR, False, False, "فقط مالک"),
     ("inbounds", "انتخاب اینباند سرور", "Choose server inbounds", LEVEL_SENIOR, False, False, ""),
+    ("sticker", "تنظیم استیکر بخش‌ها", "Set section sticker", LEVEL_SENIOR, False, False, "فقط مالک"),
+    ("stickers", "فهرست استیکرها", "List stickers", LEVEL_SENIOR, False, False, "فقط مالک"),
     ("uireset", "حذف تغییرات دکمه‌ها", "Reset button changes", LEVEL_SENIOR, False, False, "فقط مالک"),
     ("admin", "پنل مدیریت", "Admin panel", LEVEL_ADMIN, False, True, ""),
     ("commands", "لیست همه‌ی دستورها", "List all commands", LEVEL_ADMIN, False, True, ""),

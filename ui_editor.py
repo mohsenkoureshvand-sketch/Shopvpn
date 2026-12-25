@@ -13,6 +13,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup
 import bot_commands
 import inbound_picker
 import slash_menu
+import stickers
 import ui_overrides as ui
 
 log = logging.getLogger("ui_editor")
@@ -328,5 +329,6 @@ def install(bot, dp, db, owner_id, is_main_bot: bool = True) -> None:
     state.is_main_bot = is_main_bot
     dp.message.outer_middleware(SlashMiddleware(db))
     bot.session.middleware(OverrideMiddleware(state))
+    stickers.install(bot, dp, db, owner_id)
     dp.include_router(create_router(state))
     dp.include_router(inbound_picker.create_router(db, is_main_bot))
