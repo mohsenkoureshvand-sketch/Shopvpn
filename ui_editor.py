@@ -10,6 +10,8 @@ from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 from aiogram.filters import Command
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup, Message, ReplyKeyboardMarkup
 
+import bot_commands
+import slash_menu
 import ui_overrides as ui
 
 log = logging.getLogger("ui_editor")
@@ -255,6 +257,8 @@ def create_router(state) -> Router:
                 ui.set_rule(s.db, key, style=action)
             elif action in ("off", "on"):
                 ui.set_rule(s.db, key, hidden=int(action == "off"))
+                if not inline:
+                    bot_commands.schedule_sync(call.bot, s.db, s.is_main_bot)
             elif action in ("up", "down"):
                 rules, extra = ui.load(s.db)
                 layout = ui.get_layout(s.db, screen)
@@ -283,7 +287,22 @@ def create_router(state) -> Router:
     return router
 
 
-def install(bot, dp, db, owner_id) -> None:
+class SlashMiddleware:
+    """دستورهای منوی «/» را به متن دکمه‌ی متناظر تبدیل می‌کند."""
+
+    def __init__(self, db):
+        self.db = db
+
+    async def __call__(self, handler, event, data):
+        text = slash_menu.button_text(self.db, event.text) if event.chat.type == "private" else None
+        if text:
+            event = event.model_copy(update={"text": text, "entities": None}).as_(data["bot"])
+        return await handler(event, data)
+
+
+def install(bot, dp, db, owner_id, is_main_bot: bool = True) -> None:
     state = _State(db, owner_id)
+    state.is_main_bot = is_main_bot
+    dp.message.outer_middleware(SlashMiddleware(db))
     bot.session.middleware(OverrideMiddleware(state))
     dp.include_router(create_router(state))

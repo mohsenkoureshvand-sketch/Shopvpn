@@ -38,6 +38,9 @@ LEVEL_SENIOR = "senior"    # فقط مالک و مدیر کامل
 
 # (دستور، توضیح فارسی، توضیح انگلیسی، سطح، فقط ربات اصلی؟، داخل منوی «/»؟، راهنمای کاربرد)
 ADMIN_COMMANDS = (
+    ("ui", "حالت ویرایش دکمه‌ها", "Button edit mode", LEVEL_SENIOR, False, False, "فقط مالک"),
+    ("uimenu", "ویرایش منوی پایین", "Edit bottom menu", LEVEL_SENIOR, False, False, "فقط مالک"),
+    ("uireset", "حذف تغییرات دکمه‌ها", "Reset button changes", LEVEL_SENIOR, False, False, "فقط مالک"),
     ("admin", "پنل مدیریت", "Admin panel", LEVEL_ADMIN, False, True, ""),
     ("commands", "لیست همه‌ی دستورها", "List all commands", LEVEL_ADMIN, False, True, ""),
     ("ai", "دستیار هوشمند مدیر", "Admin AI assistant", LEVEL_SENIOR, False, True, "نیازمند تنظیم کلید AI"),
@@ -95,6 +98,26 @@ def _admin_menu(is_main_bot: bool, is_senior: bool, lang: str, real_main=None):
     return out
 
 
+def _main_menu(db, is_main_bot: bool, lang: str, is_admin: bool = False):
+    """منوی «/» همان دکمه‌های منوی اصلی (دکمه‌های خاموش‌شده با /uimenu هم حذف می‌شوند)."""
+    import keyboards as kb
+    import slash_menu
+    import ui_overrides
+    from i18n import tr
+    items = kb._menu_items(db, is_admin, False, is_main_bot, is_main_bot, is_main_bot)
+    try:
+        rules = ui_overrides.load(db)[0]
+    except Exception:
+        rules = {}
+    hidden = [k[4:] for k, v in rules.items() if k.startswith("txt:") and v.get("hidden")]
+    out = []
+    for cmd, text in slash_menu.entries(items, hidden):
+        if lang == "en":
+            text = tr(text, "en")
+        out.append(BotCommand(command=cmd, description=text[:256]))
+    return out
+
+
 def _menu_enabled(db) -> bool:
     return db.get_setting("bot_slash_menu_enabled", "1") != "0"
 
@@ -107,14 +130,13 @@ async def _clear(bot, scope) -> None:
 async def sync_admin_commands(bot, db, admin_id: int, is_main_bot: bool = True) -> bool:
     """منوی «/» یک مدیر را (کاربری + مدیریتی مجاز) ست می‌کند. اگر مدیر هنوز با بات چت نکرده باشد، بی‌صدا رد می‌شود."""
     try:
-        senior = bool(await asyncio.to_thread(db.is_senior_admin, admin_id))
         scope = BotCommandScopeChat(chat_id=int(admin_id))
         if not _menu_enabled(db):
             await _clear(bot, scope)
             return True
         full = bool(db.is_full_access_bot(is_main_bot))
         for lang in ("fa", "en"):
-            cmds = (_user_menu(full, lang, is_main_bot) + _admin_menu(full, senior, lang, is_main_bot))[:_MENU_MAX]
+            cmds = _main_menu(db, full, lang, is_admin=True)[:_MENU_MAX]
             await bot.set_my_commands(cmds, scope=scope, language_code=("en" if lang == "en" else None))
         return True
     except Exception:
@@ -130,7 +152,7 @@ async def sync_commands(bot, db, is_main_bot: bool = True) -> None:
         full = bool(db.is_full_access_bot(is_main_bot))
         for lang in ("fa", "en") if _menu_enabled(db) else ():
             await bot.set_my_commands(
-                _user_menu(full, lang, is_main_bot), scope=BotCommandScopeDefault(),
+                _main_menu(db, full, lang), scope=BotCommandScopeDefault(),
                 language_code=("en" if lang == "en" else None),
             )
     except Exception:

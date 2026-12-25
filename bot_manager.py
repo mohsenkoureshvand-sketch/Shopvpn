@@ -516,7 +516,7 @@ class BotManager:
         dp = widgets.WidgetDispatcher(storage=fsm_storage)
         dp.widget_hub = widgets.WidgetHub(db)
         # اولین روتر: ویرایشگر دکمه‌ها (/ui) فقط برای مالک
-        ui_editor.install(bot, dp, db, owner_id)
+        ui_editor.install(bot, dp, db, owner_id, is_main_bot)
         dp.include_router(widgets.create_router(db))
         dp.include_router(rich_message.create_router(db))
         dp.include_router(plan_compare.create_router(db))
