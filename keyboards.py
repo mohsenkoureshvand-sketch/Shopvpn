@@ -478,7 +478,18 @@ def products_kb(db, products, category_id, children=None) -> InlineKeyboardMarku
         current_cat = db.get_category(int(category_id)) if category_id else None
     except Exception:
         current_cat = None
-    for p in products:
+    table = db.get_setting("buy_product_layout", "classic") == "table" and bool(products)
+    if table:  # جدول سه‌ستونی: قیمت | کاربر | حجم
+        import product_table
+        rows.append([InlineKeyboardButton(text=tr(title), callback_data=f"ptb:h:{key}", style=color)
+                     for key, title, color in product_table.HEADER])
+        for p, row in zip(products, product_table.cells(products)):
+            sold_out = not (p["is_active"] and (p["is_auto_provision"] or db.count_available_configs(p["id"]) > 0))
+            if sold_out:
+                row[2] = (f"⛔️ {row[2][0]}", row[2][1])
+            rows.append([InlineKeyboardButton(text=tr(text), callback_data=f"prod:{p['id']}", style=color)
+                         for text, color in row])
+    for p in ([] if table else products):
         stock = db.count_available_configs(p["id"])
         in_stock = bool((p["is_auto_provision"] or stock > 0) and p["is_active"])
         stock_tag = emoji_prefs.product_stock_emoji(db, current_cat, in_stock)

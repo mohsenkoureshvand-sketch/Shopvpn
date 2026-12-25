@@ -197,6 +197,16 @@ def create_router(state) -> Router:
         await call.message.edit_reply_markup(reply_markup=commands_kb())
         await call.answer("ذخیره شد")
 
+    @router.callback_query(F.data.startswith("ptb:"))
+    async def table_header(call: CallbackQuery):
+        await call.answer()
+
+    @router.message(Command("table"), is_owner)
+    async def table_mode(message: Message):
+        on = s.db.get_setting("buy_product_layout", "classic") != "table"
+        s.db.set_setting("buy_product_layout", "table" if on else "classic")
+        await message.answer("چیدمان جدولی محصولات روشن شد ✅" if on else "چیدمان محصولات به حالت ساده برگشت.")
+
     @router.message(Command("uireset"), is_owner)
     async def reset_all(message: Message):
         with s.db._get_conn() as c:

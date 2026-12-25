@@ -103,6 +103,8 @@ def find_rule(rules: dict, screen: str, key: str) -> dict:
 
 
 def screen_id(rows: list, inline: bool = True) -> str:
+    if inline and any(b.get("callback_data", "").startswith("ptb:") for row in rows for b in row):
+        return "products"
     if inline:
         for row in rows:
             for b in row:
@@ -136,6 +138,10 @@ def apply(rows: list, rules: dict, extra: list, inline: bool = True, layout: dic
             if rule.get("hidden"):
                 continue
             b = dict(b)
+            # سه خانه‌ی هر محصول یک callback دارند؛ متن و رنگ جدول دست‌نخورده می‌ماند
+            if sid == "products" and key.startswith("cb:prod:"):
+                new_row.append(b)
+                continue
             if rule.get("style") == "none":
                 b.pop("style", None)
             elif rule.get("style") in STYLES:
@@ -147,4 +153,4 @@ def apply(rows: list, rules: dict, extra: list, inline: bool = True, layout: dic
         if new_row:
             out.append(new_row)
     out += [[extra_button(e, inline)] for e in extra if e["screen"] == sid]
-    return arrange(out, layout)
+    return out if sid == "products" else arrange(out, layout)
