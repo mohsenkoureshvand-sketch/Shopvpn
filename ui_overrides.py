@@ -85,7 +85,30 @@ def set_rule(db, key: str, **changes) -> None:
             c.execute(f"UPDATE ui_rules SET {col}=? WHERE key=?", (val, key))
 
 
+DELIVERY = {"dlv:": "dlv:sale", "dlvt:": "dlv:test"}
+# متن این دکمه‌ها از خود سرویس می‌آید (زمان/حجم) و هرگز نباید با متن ثابت عوض شود
+VALUE_KEYS = {"cb:dlv:tv", "cb:dlv:vv", "cb:dlvt:tv", "cb:dlvt:vv"}
+
+
+def find_rule(rules: dict, screen: str, key: str) -> dict:
+    """تنظیم هر صفحه جداست. تنظیم‌های قدیمیِ بدون صفحه به‌عنوان پیش‌فرض می‌مانند،
+    جز روی پیام تحویل. تنظیم دقیق بر «همه‌ی مشابه‌ها» مقدم است."""
+    names = [pattern_key(key), key]
+    keys = [] if screen.startswith("dlv:") else list(names)
+    keys += [f"{screen}|{k}" for k in names]
+    rule = {}
+    for k in keys:
+        rule.update({n: v for n, v in rules.get(k, {}).items() if v is not None})
+    return rule
+
+
 def screen_id(rows: list, inline: bool = True) -> str:
+    if inline:
+        for row in rows:
+            for b in row:
+                for prefix, name in DELIVERY.items():
+                    if b.get("callback_data", "").startswith(prefix):
+                        return name
     for row in rows:
         for b in row:
             return ("" if inline else "reply:") + pattern_key(raw_key(b))
@@ -103,14 +126,13 @@ def extra_button(e: dict, inline: bool = True) -> dict:
 
 def apply(rows: list, rules: dict, extra: list, inline: bool = True, layout: dict = None) -> list:
     """rows: list of rows of button dicts (as sent to Telegram). Returns a new list."""
+    sid = screen_id(rows, inline)
     out = []
     for row in rows:
         new_row = []
         for b in row:
             key = raw_key(b)
-            rule = {}
-            for k in (pattern_key(key), key):  # the exact rule wins
-                rule.update({n: v for n, v in rules.get(k, {}).items() if v is not None})
+            rule = find_rule(rules, sid, key)
             if rule.get("hidden"):
                 continue
             b = dict(b)
@@ -119,11 +141,10 @@ def apply(rows: list, rules: dict, extra: list, inline: bool = True, layout: dic
             elif rule.get("style") in STYLES:
                 b["style"] = rule["style"]
             # renaming a reply-keyboard button would break the handler that matches its text
-            if inline and rule.get("label"):
+            if inline and rule.get("label") and key not in VALUE_KEYS:
                 b["text"] = rule["label"]
             new_row.append(b)
         if new_row:
             out.append(new_row)
-    sid = screen_id(rows, inline)
     out += [[extra_button(e, inline)] for e in extra if e["screen"] == sid]
     return arrange(out, layout)

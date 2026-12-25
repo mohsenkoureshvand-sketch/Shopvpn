@@ -758,20 +758,22 @@ def delivery_home_markup(db=None, user_tg_id: int = None, extra_rows=None) -> In
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def button_card_markup(card: dict, db=None, user_tg_id: int = None) -> InlineKeyboardMarkup:
+def button_card_markup(card: dict, db=None, user_tg_id: int = None, is_test: bool = False) -> InlineKeyboardMarkup:
     """دکمه‌های سبک «دکمه‌ای». در هر ردیف دوتایی، اول مقدار (چپ) و بعد عنوان (راست) می‌آید."""
     def L(t):
         return localized(t, db, user_tg_id) if db is not None and user_tg_id is not None else t
+
+    p = "dlvt" if is_test else "dlv"  # تست و فروش دو صفحه‌ی جدا در ویرایشگر هستند
 
     def btn(text, **kw):
         return InlineKeyboardButton(text=text, **kw)
 
     rows = []
     if card.get("time"):
-        rows.append([btn(card["time"], callback_data="dlv:tv"), btn(L("⏳ زمان اشتراک"), callback_data="dlv:tl")])
+        rows.append([btn(card["time"], callback_data=f"{p}:tv"), btn(L("⏳ زمان اشتراک"), callback_data=f"{p}:tl")])
     if card.get("volume"):
-        rows.append([btn(card["volume"], callback_data="dlv:vv"), btn(L("🌐 حجم سرویس"), callback_data="dlv:vl")])
-    rows.append([btn(L("📷 دریافت QR Code"), callback_data="dlv:qr")])
+        rows.append([btn(card["volume"], callback_data=f"{p}:vv"), btn(L("🌐 حجم سرویس"), callback_data=f"{p}:vl")])
+    rows.append([btn(L("📷 دریافت QR Code"), callback_data=f"{p}:qr")])
     if card.get("url"):
         rows.append([btn(L("📶 وضعیت و راهنمای سرویس"), url=card["url"])])
     rows.append([btn(L("📚 آموزش نصب"), callback_data="svc_tutorial")])
@@ -1028,7 +1030,7 @@ async def deliver_config_to_user(
 
         if card:
             await asyncio.to_thread(complete_card, card, db, order_id, user_tg_id)
-            await _send_html(bot, user_tg_id, caption, reply_markup=button_card_markup(card, db, user_tg_id))
+            await _send_html(bot, user_tg_id, caption, reply_markup=button_card_markup(card, db, user_tg_id, is_test))
             if db is not None:
                 await _send_vpn_files(bot, user_tg_id, link, db)
             continue

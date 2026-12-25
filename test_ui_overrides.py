@@ -40,6 +40,21 @@ class UiOverridesTest(unittest.TestCase):
         card = ds.fill_card({"time": None}, {}, {"auto_provision_volume_gb": 5, "duration_days": 10})
         self.assertEqual(card, {"time": "10 روز", "volume": "5 گیگ"})
 
+    def test_screens_do_not_affect_each_other(self):
+        sale = [[{"text": "5 GB", "callback_data": "dlv:vv"}, {"text": "QR", "callback_data": "dlv:qr"}]]
+        test = [[{"text": "100 MB", "callback_data": "dlvt:vv"}, {"text": "QR", "callback_data": "dlvt:qr"}]]
+        rules = {"cb:dlv:vv": {"label": "old"}, "dlv:sale|cb:dlv:vv": {"label": "x"},
+                 "dlv:sale|cb:dlv:qr": {"style": "danger"}}
+        out = ui.apply(sale, rules, [])
+        self.assertEqual(out[0][0]["text"], "5 GB")
+        self.assertEqual(out[0][1]["style"], "danger")
+        self.assertEqual(ui.apply(test, rules, []), test)
+        a = [[{"text": "1", "callback_data": "a"}, {"text": "back", "callback_data": "back"}]]
+        b = [[{"text": "2", "callback_data": "b"}, {"text": "back", "callback_data": "back"}]]
+        only_a = {"cb:a|cb:back": {"hidden": 1}}
+        self.assertEqual(len(ui.apply(a, only_a, [])[0]), 1)
+        self.assertEqual(ui.apply(b, only_a, []), b)
+
 
 if __name__ == "__main__":
     unittest.main()

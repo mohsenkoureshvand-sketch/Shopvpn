@@ -97,7 +97,7 @@ def _screen_kb(s, sid):
     rows, flat = [], [b for r in s.snaps[sid] for b in r]
     for i, b in enumerate(flat):
         key = ui.raw_key(b)
-        hidden = (rules.get(key) or rules.get(ui.pattern_key(key)) or {}).get("hidden")
+        hidden = ui.find_rule(rules, s.screen(sid), key).get("hidden")
         rows.append([(("🚫 " if hidden else "") + b["text"], f"uie:b:{sid}:{i}:x")])
     for e in extra:
         if e["screen"] == s.screen(sid):
@@ -130,9 +130,9 @@ def create_router(state) -> Router:
         return event.from_user and event.from_user.id == s.owner
 
     # دکمه‌های پیام تحویل (سبک «دکمه‌ای») برای همه‌ی مشتری‌ها
-    @router.callback_query(F.data.startswith("dlv:"))
+    @router.callback_query(F.data.startswith(("dlv:", "dlvt:")))
     async def delivery_buttons(call: CallbackQuery):
-        if call.data != "dlv:qr":
+        if not call.data.endswith(":qr"):
             await call.answer()
             return
         msg = call.message
@@ -271,13 +271,14 @@ def create_router(state) -> Router:
             key = ui.raw_key(btn)
             if scope == "p":
                 key = ui.pattern_key(key)
+            rule_key = f"{screen}|{key}"  # تغییر فقط روی همین صفحه
             if action == "b":
                 await call.message.edit_text(f"دکمه: {html.escape(btn['text'])}",
                                              reply_markup=_button_kb(sid, i, scope))
             elif action in ("primary", "success", "danger", "none"):
-                ui.set_rule(s.db, key, style=action)
+                ui.set_rule(s.db, rule_key, style=action)
             elif action in ("off", "on"):
-                ui.set_rule(s.db, key, hidden=int(action == "off"))
+                ui.set_rule(s.db, rule_key, hidden=int(action == "off"))
             elif action in ("up", "down"):
                 rules, extra = ui.load(s.db)
                 layout = ui.get_layout(s.db, screen)
@@ -296,11 +297,14 @@ def create_router(state) -> Router:
                 if not inline:
                     await call.answer("متن دکمه‌های پایین صفحه را از پنل مدیریت تغییر دهید.", show_alert=True)
                     return
-                s.pending = ("name", key)
+                if key in ui.VALUE_KEYS:
+                    await call.answer("متن این دکمه خودکار از سرویس می‌آید و قابل تغییر نیست.", show_alert=True)
+                    return
+                s.pending = ("name", rule_key)
                 await call.message.answer("متن جدید دکمه را بفرستید:")
             elif action == "reset":
                 with s.db._get_conn() as c:
-                    c.execute("DELETE FROM ui_rules WHERE key=?", (key,))
+                    c.execute("DELETE FROM ui_rules WHERE key IN (?, ?)", (rule_key, key))
         await call.answer()
 
     return router
