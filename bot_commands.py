@@ -20,7 +20,6 @@ USER_COMMANDS = (
     ("buy", "خرید سرویس", "Buy a service", False, True, ""),
     ("charge", "شارژ کیف پول", "Top up wallet", False, True, ""),
     ("help", "راهنما و آموزش", "Help and tutorials", False, True, ""),
-    ("source", "سورس‌کد و لایسنس", "Source code and license", False, True, ""),
     ("language", "تغییر زبان", "Change language", False, True, ""),
     ("smartsub", "لینک اشتراک هوشمند", "Smart subscription link", False, True, "حداقل دو سرویس فعال لازم است"),
     ("myssh", "اطلاعات سرویس‌های SSH من", "My SSH accounts", False, True, "فقط در گفتگوی خصوصی"),
@@ -40,6 +39,7 @@ LEVEL_SENIOR = "senior"    # فقط مالک و مدیر کامل
 ADMIN_COMMANDS = (
     ("ui", "حالت ویرایش دکمه‌ها", "Button edit mode", LEVEL_SENIOR, False, False, "فقط مالک"),
     ("uimenu", "ویرایش منوی پایین", "Edit bottom menu", LEVEL_SENIOR, False, False, "فقط مالک"),
+    ("uicommands", "انتخاب دکمه‌های منوی /", "Choose slash menu items", LEVEL_SENIOR, False, False, "فقط مالک"),
     ("uireset", "حذف تغییرات دکمه‌ها", "Reset button changes", LEVEL_SENIOR, False, False, "فقط مالک"),
     ("admin", "پنل مدیریت", "Admin panel", LEVEL_ADMIN, False, True, ""),
     ("commands", "لیست همه‌ی دستورها", "List all commands", LEVEL_ADMIN, False, True, ""),
@@ -98,23 +98,15 @@ def _admin_menu(is_main_bot: bool, is_senior: bool, lang: str, real_main=None):
     return out
 
 
-def _main_menu(db, is_main_bot: bool, lang: str, show_source: bool = True):
-    """منوی «/» کاربران عادی (دکمه‌های خاموش‌شده با /uimenu هم حذف می‌شوند)."""
+def _main_menu(db, is_main_bot: bool, lang: str):
+    """منوی «/» کاربران عادی: شروع + دکمه‌هایی که مالک با /uicommands روشن کرده."""
     import keyboards as kb
     import slash_menu
-    import ui_overrides
     from i18n import tr
     items = kb._menu_items(db, False, False, is_main_bot, is_main_bot, is_main_bot)
-    try:
-        rules = ui_overrides.load(db)[0]
-    except Exception:
-        rules = {}
-    hidden = [k[4:] for k, v in rules.items() if k.startswith("txt:") and v.get("hidden")]
     out = []
-    for cmd, text in slash_menu.entries(items, hidden, show_source):
-        if lang == "en":
-            text = tr(text, "en")
-        out.append(BotCommand(command=cmd, description=text[:256]))
+    for cmd, text in slash_menu.entries(items, slash_menu.chosen(db)):
+        out.append(BotCommand(command=cmd, description=(tr(text, "en") if lang == "en" else text)[:256]))
     return out
 
 
@@ -145,26 +137,15 @@ async def sync_admin_commands(bot, db, admin_id: int, is_main_bot: bool = True) 
         return False
 
 
-async def _source_in_description(bot) -> bool:
-    """آیا لینک سورس در توضیحات ربات (BotFather) آمده است؟ در صورت تردید: خیر."""
-    try:
-        import source_offer
-        description = (await bot.get_my_description()).description or ""
-        return source_offer.source_url().lower() in description.lower()
-    except Exception:
-        return False
-
-
 async def sync_commands(bot, db, is_main_bot: bool = True) -> None:
     """منوی «/» پیش‌فرض (کاربران) + منوی اختصاصی هر مدیر. هیچ‌وقت exception نمی‌دهد."""
     try:
         if not _menu_enabled(db):
             await _clear(bot, BotCommandScopeDefault())
         full = bool(db.is_full_access_bot(is_main_bot))
-        show_source = not await _source_in_description(bot)
         for lang in ("fa", "en") if _menu_enabled(db) else ():
             await bot.set_my_commands(
-                _main_menu(db, full, lang, show_source), scope=BotCommandScopeDefault(),
+                _main_menu(db, full, lang), scope=BotCommandScopeDefault(),
                 language_code=("en" if lang == "en" else None),
             )
     except Exception:

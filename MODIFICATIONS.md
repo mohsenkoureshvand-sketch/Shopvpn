@@ -15,4 +15,6 @@ Modified by mohsenkoureshvand-sketch on 2026-12-25, under the same license (see 
 
 2026-12-25: user slash menu limited to start/buy/test; admin menu restored (10.6.0.6).
 
+2026-12-25: slash menu items chosen by the owner (/uicommands); source-offer command and links removed, as the operator reports the author's permission (10.6.0.8).
+
 Changes: owner-only button editor (/ui), install/update/source addresses point to this fork.

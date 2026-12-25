@@ -9,10 +9,9 @@ class Db:
 
 class SlashMenuTest(unittest.TestCase):
     def test_entries(self):
-        items = [("btn_test", "💎 تست رایگان", ""), ("btn_buy", "🛍 خرید", ""), ("miniapp", "فروشگاه", "")]
-        self.assertEqual([c for c, _ in sm.entries(items, ["تست رایگان"])], ["start", "buy", "source"])
-        self.assertEqual([c for c, _ in sm.entries(items + [("btn_contact", "پشتیبانی", "")], show_source=False)],
-                         ["start", "test", "buy"])
+        items = [("btn_test", "💎 تست رایگان", ""), ("btn_buy", "🛍 خرید", "")]
+        self.assertEqual([c for c, _ in sm.entries(items, set())], ["start"])
+        self.assertEqual([c for c, _ in sm.entries(items, {"btn_buy"})], ["start", "buy"])
 
     def test_button_text(self):
         self.assertEqual(sm.button_text(Db(), "/account@my_bot"), "🧾 حساب کاربری من")

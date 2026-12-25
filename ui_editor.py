@@ -60,7 +60,7 @@ class OverrideMiddleware(BaseRequestMiddleware):
         else:
             return method
         rows = [[b.model_dump(exclude_none=True) for b in row] for row in getattr(markup, field)]
-        if any(b.get("callback_data", "").startswith("uie:") for row in rows for b in row):
+        if any(b.get("callback_data", "").startswith(("uie:", "uic:")) for row in rows for b in row):
             return method
         for row in rows:
             for b in row:
@@ -175,6 +175,26 @@ def create_router(state) -> Router:
         await message.answer(html.escape(extra["text"]), reply_markup=InlineKeyboardMarkup.model_validate(
             {"inline_keyboard": [[ui.extra_button(extra)]]}))
 
+    def commands_kb():
+        import keyboards as kb
+        main = s.is_main_bot
+        items = kb._menu_items(s.db, False, False, main, main, main)
+        on = slash_menu.chosen(s.db)
+        return _kb([[(("✅ " if k in on else "❌ ") + slash_menu.label(t), f"uic:{k}")]
+                    for k, t, _s in items if k in slash_menu.COMMANDS and k != "btn_admin_panel"])
+
+    @router.message(Command("uicommands"), is_owner)
+    async def choose_commands(message: Message):
+        await message.answer("منوی «/» کاربران («شروع» همیشه هست). برای روشن/خاموش کردن بزنید:",
+                             reply_markup=commands_kb())
+
+    @router.callback_query(F.data.startswith("uic:"), is_owner)
+    async def toggle_command(call: CallbackQuery):
+        slash_menu.toggle(s.db, call.data.split(":", 1)[1])
+        bot_commands.schedule_sync(call.bot, s.db, s.is_main_bot)
+        await call.message.edit_reply_markup(reply_markup=commands_kb())
+        await call.answer("ذخیره شد")
+
     @router.message(Command("uireset"), is_owner)
     async def reset_all(message: Message):
         with s.db._get_conn() as c:
@@ -257,8 +277,6 @@ def create_router(state) -> Router:
                 ui.set_rule(s.db, key, style=action)
             elif action in ("off", "on"):
                 ui.set_rule(s.db, key, hidden=int(action == "off"))
-                if not inline:
-                    bot_commands.schedule_sync(call.bot, s.db, s.is_main_bot)
             elif action in ("up", "down"):
                 rules, extra = ui.load(s.db)
                 layout = ui.get_layout(s.db, screen)

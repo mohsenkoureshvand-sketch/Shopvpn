@@ -79,13 +79,11 @@ class BotCommandsTest(unittest.TestCase):
         bot = FakeBot()
         run(bot_commands.sync_commands(bot, db, True))
         default_fa = next(c for c in bot.calls if type(c[0]).__name__ == "BotCommandScopeDefault" and c[1] is None)
-        self.assertIn("buy", default_fa[2])
+        self.assertEqual(default_fa[2], ["start"])
         self.assertNotIn("admin", default_fa[2])          # کاربر عادی دستور مدیریتی نمی‌بیند
         owner_fa = next(c for c in bot.calls if getattr(c[0], "chat_id", None) == 1 and c[1] is None)
         self.assertIn("ai", owner_fa[2])
         self.assertIn("commands", owner_fa[2])
-        self.assertIn("source", default_fa[2])
-        self.assertNotIn("language", default_fa[2])
         sup = [c for c in bot.calls if getattr(c[0], "chat_id", None) == 50 and c[1] is None]
         if sup and not db.is_senior_admin(50):
             self.assertIn("admin", sup[0][2])

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""منوی «/» کاربران: شروع، خرید، تست. /source فقط وقتی حذف می‌شود که لینک سورس در توضیحات ربات باشد (لایسنس، بند ۶)."""
+"""منوی «/» کاربران: شروع + دکمه‌های انتخابی مالک."""
 import re
 
 # کلید دکمه‌ی منوی اصلی -> دستور
@@ -11,24 +11,27 @@ COMMANDS = {
 }
 
 
-def _plain(text: str) -> str:
-    """متن بدون ایموجی و فاصله، برای تطبیق دکمه‌ی خاموش‌شده."""
-    return re.sub(r"[\W_]+", "", re.sub(r"<[^>]+>", "", text or ""))
+SETTING = "slash_menu_keys"  # کلیدهای روشن‌شده با ویرگول؛ خالی = فقط شروع
 
 
-USER_KEYS = ("btn_buy", "btn_test")
+def chosen(db) -> set:
+    return set(filter(None, (db.get_setting(SETTING, "") or "").split(",")))
 
 
-def entries(items: list, hidden_texts=(), show_source: bool = True) -> list:
+def toggle(db, key: str) -> None:
+    keys = chosen(db) ^ {key}
+    db.set_setting(SETTING, ",".join(sorted(keys)))
+
+
+def label(text: str) -> str:
+    text = re.sub(r"<[^>]+>", "", text or "").strip()
+    return (text if len(text) >= 3 else f"• {text}")[:256]
+
+
+def entries(items: list, keys) -> list:
     """items: خروجی keyboards._menu_items؛ خروجی: [(command, description)]."""
-    hidden = {_plain(t) for t in hidden_texts}
     out = [("start", "شروع و منوی اصلی")]
-    for key, text, _style in items:
-        label = re.sub(r"<[^>]+>", "", text).strip()
-        if key in USER_KEYS and _plain(label) not in hidden:
-            out.append((COMMANDS[key], (label if len(label) >= 3 else f"• {label}")[:256]))
-    if show_source:
-        out.append(("source", "سورس‌کد و لایسنس"))
+    out += [(COMMANDS[k], label(t)) for k, t, _s in items if k in COMMANDS and k in keys]
     return out
 
 

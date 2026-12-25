@@ -996,13 +996,6 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
     async def help_cmd(message: Message):
         await tutorial_menu_entry(message)
 
-    @router.message(Command("source"))
-    async def source_cmd(message: Message):
-        """LICENSE section 6: source-code offer for users of the running version."""
-        import source_offer
-        lang = "fa" if normalize_language(get_language()) == "fa" else "en"
-        await message.answer(source_offer.build_text(lang), parse_mode="HTML", disable_web_page_preview=True)
-
     async def _smartsub_build(user_id: int) -> tuple:
         """(متن پیام، موفق؟) - مشترک بین /smartsub و دکمه‌ی حساب کاربری."""
         if db.get_setting("smart_subscription_enabled","1")!="1":
