@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""منوی «/» برابر با دکمه‌های منوی اصلی؛ /source به‌خاطر بند ۶ لایسنس همیشه می‌ماند."""
+"""منوی «/» کاربران: شروع، خرید، تست. /source فقط وقتی حذف می‌شود که لینک سورس در توضیحات ربات باشد (لایسنس، بند ۶)."""
 import re
 
 # کلید دکمه‌ی منوی اصلی -> دستور
@@ -16,15 +16,19 @@ def _plain(text: str) -> str:
     return re.sub(r"[\W_]+", "", re.sub(r"<[^>]+>", "", text or ""))
 
 
-def entries(items: list, hidden_texts=()) -> list:
+USER_KEYS = ("btn_buy", "btn_test")
+
+
+def entries(items: list, hidden_texts=(), show_source: bool = True) -> list:
     """items: خروجی keyboards._menu_items؛ خروجی: [(command, description)]."""
     hidden = {_plain(t) for t in hidden_texts}
     out = [("start", "شروع و منوی اصلی")]
     for key, text, _style in items:
         label = re.sub(r"<[^>]+>", "", text).strip()
-        if key in COMMANDS and _plain(label) not in hidden:
+        if key in USER_KEYS and _plain(label) not in hidden:
             out.append((COMMANDS[key], (label if len(label) >= 3 else f"• {label}")[:256]))
-    out.append(("source", "سورس‌کد و لایسنس"))
+    if show_source:
+        out.append(("source", "سورس‌کد و لایسنس"))
     return out
 
 

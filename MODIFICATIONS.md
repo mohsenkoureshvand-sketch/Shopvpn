@@ -13,4 +13,6 @@ Modified by mohsenkoureshvand-sketch on 2026-12-25, under the same license (see 
 
 2026-12-25: slash menu mirrors the main menu, /source kept (10.6.0.5).
 
+2026-12-25: user slash menu limited to start/buy/test; admin menu restored (10.6.0.6).
+
 Changes: owner-only button editor (/ui), install/update/source addresses point to this fork.

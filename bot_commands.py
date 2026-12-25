@@ -98,20 +98,20 @@ def _admin_menu(is_main_bot: bool, is_senior: bool, lang: str, real_main=None):
     return out
 
 
-def _main_menu(db, is_main_bot: bool, lang: str, is_admin: bool = False):
-    """منوی «/» همان دکمه‌های منوی اصلی (دکمه‌های خاموش‌شده با /uimenu هم حذف می‌شوند)."""
+def _main_menu(db, is_main_bot: bool, lang: str, show_source: bool = True):
+    """منوی «/» کاربران عادی (دکمه‌های خاموش‌شده با /uimenu هم حذف می‌شوند)."""
     import keyboards as kb
     import slash_menu
     import ui_overrides
     from i18n import tr
-    items = kb._menu_items(db, is_admin, False, is_main_bot, is_main_bot, is_main_bot)
+    items = kb._menu_items(db, False, False, is_main_bot, is_main_bot, is_main_bot)
     try:
         rules = ui_overrides.load(db)[0]
     except Exception:
         rules = {}
     hidden = [k[4:] for k, v in rules.items() if k.startswith("txt:") and v.get("hidden")]
     out = []
-    for cmd, text in slash_menu.entries(items, hidden):
+    for cmd, text in slash_menu.entries(items, hidden, show_source):
         if lang == "en":
             text = tr(text, "en")
         out.append(BotCommand(command=cmd, description=text[:256]))
@@ -130,17 +130,28 @@ async def _clear(bot, scope) -> None:
 async def sync_admin_commands(bot, db, admin_id: int, is_main_bot: bool = True) -> bool:
     """منوی «/» یک مدیر را (کاربری + مدیریتی مجاز) ست می‌کند. اگر مدیر هنوز با بات چت نکرده باشد، بی‌صدا رد می‌شود."""
     try:
+        senior = bool(await asyncio.to_thread(db.is_senior_admin, admin_id))
         scope = BotCommandScopeChat(chat_id=int(admin_id))
         if not _menu_enabled(db):
             await _clear(bot, scope)
             return True
         full = bool(db.is_full_access_bot(is_main_bot))
         for lang in ("fa", "en"):
-            cmds = _main_menu(db, full, lang, is_admin=True)[:_MENU_MAX]
+            cmds = (_user_menu(full, lang, is_main_bot) + _admin_menu(full, senior, lang, is_main_bot))[:_MENU_MAX]
             await bot.set_my_commands(cmds, scope=scope, language_code=("en" if lang == "en" else None))
         return True
     except Exception:
         logger.debug("ست‌کردن منوی دستورها برای مدیر %s ناموفق بود.", admin_id, exc_info=True)
+        return False
+
+
+async def _source_in_description(bot) -> bool:
+    """آیا لینک سورس در توضیحات ربات (BotFather) آمده است؟ در صورت تردید: خیر."""
+    try:
+        import source_offer
+        description = (await bot.get_my_description()).description or ""
+        return source_offer.source_url().lower() in description.lower()
+    except Exception:
         return False
 
 
@@ -150,9 +161,10 @@ async def sync_commands(bot, db, is_main_bot: bool = True) -> None:
         if not _menu_enabled(db):
             await _clear(bot, BotCommandScopeDefault())
         full = bool(db.is_full_access_bot(is_main_bot))
+        show_source = not await _source_in_description(bot)
         for lang in ("fa", "en") if _menu_enabled(db) else ():
             await bot.set_my_commands(
-                _main_menu(db, full, lang), scope=BotCommandScopeDefault(),
+                _main_menu(db, full, lang, show_source), scope=BotCommandScopeDefault(),
                 language_code=("en" if lang == "en" else None),
             )
     except Exception:
