@@ -5349,6 +5349,7 @@ def panel_server_view_kb(server) -> InlineKeyboardMarkup:
         rows.append([InlineKeyboardButton(
             text=tr("🔗 تغییر لینک Subscription"), callback_data=f"adm_panel_server_suburl:{server['id']}",
         )])
+        rows.append([InlineKeyboardButton(text=tr("🧩 انتخاب Inbound"), callback_data=f"inb:s:{server['id']}")])
     if server["panel_type"] == "3xui":
         rows += [
             [InlineKeyboardButton(text=tr("➕ ساخت Inbound جدید"), callback_data=f"adm_xui_inb_new:{server['id']}")],

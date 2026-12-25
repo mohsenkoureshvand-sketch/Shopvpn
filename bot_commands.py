@@ -40,6 +40,7 @@ ADMIN_COMMANDS = (
     ("ui", "حالت ویرایش دکمه‌ها", "Button edit mode", LEVEL_SENIOR, False, False, "فقط مالک"),
     ("uimenu", "ویرایش منوی پایین", "Edit bottom menu", LEVEL_SENIOR, False, False, "فقط مالک"),
     ("uicommands", "انتخاب دکمه‌های منوی /", "Choose slash menu items", LEVEL_SENIOR, False, False, "فقط مالک"),
+    ("inbounds", "انتخاب اینباند سرور", "Choose server inbounds", LEVEL_SENIOR, False, False, ""),
     ("uireset", "حذف تغییرات دکمه‌ها", "Reset button changes", LEVEL_SENIOR, False, False, "فقط مالک"),
     ("admin", "پنل مدیریت", "Admin panel", LEVEL_ADMIN, False, True, ""),
     ("commands", "لیست همه‌ی دستورها", "List all commands", LEVEL_ADMIN, False, True, ""),

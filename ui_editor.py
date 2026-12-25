@@ -11,6 +11,7 @@ from aiogram.filters import Command
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup, Message, ReplyKeyboardMarkup
 
 import bot_commands
+import inbound_picker
 import slash_menu
 import ui_overrides as ui
 
@@ -324,3 +325,4 @@ def install(bot, dp, db, owner_id, is_main_bot: bool = True) -> None:
     dp.message.outer_middleware(SlashMiddleware(db))
     bot.session.middleware(OverrideMiddleware(state))
     dp.include_router(create_router(state))
+    dp.include_router(inbound_picker.create_router(db, is_main_bot))

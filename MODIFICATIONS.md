@@ -17,4 +17,6 @@ Modified by mohsenkoureshvand-sketch on 2026-12-25, under the same license (see 
 
 2026-12-25: slash menu items chosen by the owner (/uicommands); source-offer command and links removed, as the operator reports the author's permission (10.6.0.8).
 
+2026-12-25: in-bot default inbound picker (10.6.0.9).
+
 Changes: owner-only button editor (/ui), install/update/source addresses point to this fork.
