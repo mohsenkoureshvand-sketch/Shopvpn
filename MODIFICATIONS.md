@@ -29,4 +29,6 @@ Modified by mohsenkoureshvand-sketch on 2026-12-25, under the same license (see 
 
 - 10.6.0.14: custom section texts are added around the original bot text (auto-filled values are never removed); owner commands listed in the "/" menu.
 
+- 10.6.0.15: new "luxury" mini app theme (luxury.css), new home icons and intro screen.
+
 Changes: owner-only button editor (/ui), install/update/source addresses point to this fork.
