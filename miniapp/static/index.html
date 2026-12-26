@@ -12,9 +12,14 @@
 <link href="https://fonts.googleapis.com/css2?family=Audiowide&family=Rajdhani:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Audiowide&family=Rajdhani:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
 <link rel="stylesheet" href="style.css?v={{VERSION}}">
+<link rel="stylesheet" href="luxury.css?v={{VERSION}}">
 <script src="i18n.js"></script>
 </head>
 <body>
+<div class="lux-intro" aria-hidden="true">
+  <svg viewBox="0 0 24 24" fill="none"><path pathLength="100" d="M12 2 4 6v6c0 5 3.4 8.7 8 10 4.6-1.3 8-5 8-10V6l-8-4Z" stroke="#d9b878" stroke-width="1.1" stroke-linejoin="round"/><path pathLength="100" d="m8.5 12.2 2.4 2.4 4.6-5" stroke="#f3e2b8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <span>{{STORE_NAME}}</span>
+</div>
 <div id="app">
   <div class="grid-fx" aria-hidden="true"></div>
 
@@ -109,6 +114,11 @@
 
 <script>document.addEventListener('DOMContentLoaded',()=>window.ShopVPNApplyI18n?.());</script>
 <script src="app.js?v={{VERSION}}"></script>
+<script>
+if (document.documentElement.dataset.theme === 'luxury') {
+  try { const t = window.Telegram.WebApp; t.setHeaderColor('#0b1a16'); t.setBackgroundColor('#06100e'); } catch (e) {}
+}
+</script>
 </body>
 </html>
 <!--‍​‌‌​​​‌‌​‌‌​​‌​‌​‌‌​‌‌​​​‌‌​​‌​‌​‌‌​‌‌‌​​‌‌​‌‌‌‌​‌‌‌​​‌​‍-->
