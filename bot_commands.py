@@ -44,6 +44,8 @@ ADMIN_COMMANDS = (
     ("sticker", "تنظیم استیکر بخش‌ها", "Set section sticker", LEVEL_SENIOR, False, False, "فقط مالک"),
     ("stickers", "فهرست استیکرها", "List stickers", LEVEL_SENIOR, False, False, "فقط مالک"),
     ("table", "جدول محصولات", "Product table", LEVEL_SENIOR, False, False, "فقط مالک"),
+    ("text", "تغییر متن بخش‌ها", "Change section text", LEVEL_SENIOR, False, False, "فقط مالک"),
+    ("texts", "فهرست متن‌ها", "List texts", LEVEL_SENIOR, False, False, "فقط مالک"),
     ("uireset", "حذف تغییرات دکمه‌ها", "Reset button changes", LEVEL_SENIOR, False, False, "فقط مالک"),
     ("admin", "پنل مدیریت", "Admin panel", LEVEL_ADMIN, False, True, ""),
     ("commands", "لیست همه‌ی دستورها", "List all commands", LEVEL_ADMIN, False, True, ""),
