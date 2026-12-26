@@ -879,11 +879,14 @@ async function renderTicketThread(body) {
 // تب خانه
 // ---------------------------------------------------------------------------
 // آیکون‌های خطی (outline) برای گرید دسترسی سریع — هم‌راستا با آیکون‌های نوار پایین
-const ICON_STORE = `<svg viewBox="0 0 24 24" fill="none"><path d="M4 8h16l-1.2 10.2a2 2 0 0 1-2 1.8H7.2a2 2 0 0 1-2-1.8L4 8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 8V6a4 4 0 0 1 8 0v2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
-const ICON_SHIELD = `<svg viewBox="0 0 24 24" fill="none"><path d="M12 2 4 6v6c0 5 3.4 8.7 8 10 4.6-1.3 8-5 8-10V6l-8-4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.5 12.2 11.3 14l3.2-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ICON_WALLET = `<svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="6" width="17" height="12.5" rx="2.2" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 10h17" stroke="currentColor" stroke-width="1.8"/><circle cx="16.5" cy="14.2" r="1.3" fill="currentColor"/></svg>`;
-const ICON_PROFILE = `<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="3.4" stroke="currentColor" stroke-width="1.8"/><path d="M5 19.5c0-3.6 3.1-6.2 7-6.2s7 2.6 7 6.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
-const ICON_SUPPORT = `<svg viewBox="0 0 24 24" fill="none"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7A2.5 2.5 0 0 1 17.5 16H10l-4 3.5V16H6.5A2.5 2.5 0 0 1 4 13.5v-7Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+const ICON_STORE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity=".22" d="M7 3h10l4 6-9 12L3 9l4-6Z"/><path d="M3 9h18M9 3 8 9l4 12 4-12-1-6"/></svg>`;
+const ICON_SHIELD = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity=".22" d="M12 2.5 4.5 6v5.5c0 4.8 3.1 8.400 7.5 10 4.400-1.600 7.500-5.200 7.500-10V6L12 2.5Z"/><path d="m8.700 12 2.300 2.300 4.300-4.600"/></svg>`;
+const ICON_WALLET = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity=".22" d="M3.5 8.500A2 2 0 0 1 5.500 6.500h13a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-9Z"/><path d="m6 6.500 10-3 1 3M20.500 11H16a2 2 0 0 0 0 4h4.500"/></svg>`;
+const ICON_PROFILE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle fill="currentColor" fill-opacity=".22" cx="12" cy="12" r="9.500"/><circle cx="12" cy="9.500" r="3"/><path d="M6.300 18.500c1.100-2.600 3.200-4 5.700-4s4.600 1.400 5.700 4"/></svg>`;
+const ICON_SUPPORT = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity=".22" d="M4.500 13a7.500 7.500 0 0 1 15 0v4h-3.500v-5h3.500M4.500 12v5H8v-5H4.500"/><path d="M19.500 17c0 2.200-2 3.500-5.500 3.500"/></svg>`;
+const ICON_GIFT = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity=".22" d="M4 11h16v9H4z"/><path d="M3 7.500h18V11H3zM12 7.500V20M12 7.500C8 7.500 7 3.500 9.500 3.500S12 7.500 12 7.500Zm0 0c4 0 5-4 2.500-4S12 7.500 12 7.500Z"/></svg>`;
+const ICON_GAME = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect fill="currentColor" fill-opacity=".22" x="2.500" y="7" width="19" height="11" rx="5.500"/><path d="M7.500 10.500v4M5.500 12.500h4M15.500 12h.010M18 14h.010"/></svg>`;
+const ICON_CROWN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity=".22" d="m3 8 4.500 3.500L12 5l4.500 6.500L21 8l-2 10H5L3 8Z"/><path d="M5 21h14"/></svg>`;
 const ICON_REFERRAL = `<svg viewBox="0 0 24 24" fill="none"><circle cx="9" cy="8.5" r="2.7" stroke="currentColor" stroke-width="1.8"/><path d="M4 19c0-3 2.3-5 5-5s5 2 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="17" cy="7.5" r="2.1" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 13c2.2.3 3.8 2 3.8 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 const ICON_TEST = `<svg viewBox="0 0 24 24" fill="none"><path d="M9 3h6M10 3v6.5L5.5 18a2 2 0 0 0 1.8 3h9.4a2 2 0 0 0 1.8-3L14 9.5V3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 15h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 
@@ -1057,9 +1060,9 @@ async function renderHome() {
       services: `<div class="quick-item" data-nav="services"><span class="q-label">سرویس‌های من</span><span class="q-ic">${homeTileIcon(homeIcons, "services", ICON_SHIELD)}</span></div>`,
       wallet: `<div class="quick-item" data-nav="wallet"><span class="q-label">کیف پول</span><span class="q-ic">${homeTileIcon(homeIcons, "wallet", ICON_WALLET)}</span></div>`,
       profile: `<div class="quick-item" data-nav="profile"><span class="q-label">حساب کاربری</span><span class="q-ic">${homeTileIcon(homeIcons, "profile", ICON_PROFILE)}</span></div>`,
-      test: canClaimTest ? `<div class="quick-item full" data-nav="test"><span class="q-label">🧪 دریافت اشتراک تست رایگان</span><span class="q-ic" style="font-size:20px">${homeTileIcon(homeIcons, "test", "🎁")}</span></div>` : "",
+      test: canClaimTest ? `<div class="quick-item full" data-nav="test"><span class="q-label">🧪 دریافت اشتراک تست رایگان</span><span class="q-ic" style="font-size:20px">${homeTileIcon(homeIcons, "test", ICON_GIFT)}</span></div>` : "",
       support: `<div class="quick-item full" data-nav="support"><span class="q-label">پشتیبانی</span><span class="q-ic">${homeTileIcon(homeIcons, "support", ICON_SUPPORT)}</span></div>`,
-      reseller: me.is_reseller_owner ? `<div class="quick-item full" data-nav="reseller"><span class="q-label">${me.reseller?.icon || '🥇'} مرکز نمایندگی ${escHtml(me.reseller?.title || 'نمایندگی')}</span><span class="q-ic">${homeTileIcon(homeIcons, "reseller", "🛡️")}</span></div>` : "",
+      reseller: me.is_reseller_owner ? `<div class="quick-item full" data-nav="reseller"><span class="q-label">${me.reseller?.icon || '🥇'} مرکز نمایندگی ${escHtml(me.reseller?.title || 'نمایندگی')}</span><span class="q-ic">${homeTileIcon(homeIcons, "reseller", ICON_CROWN)}</span></div>` : "",
     };
     homeCustomBtns.forEach((b, i) => {
       homeTileHtml["cm:" + b.id] = `<div class="quick-item${homeCustomBtns.length % 2 === 1 && i === homeCustomBtns.length - 1 ? " full" : ""}" data-cm="${b.id}"><span class="q-label">${escHtml(b.title)}</span><span class="q-ic">${homeTileIcon(homeIcons, "cm:" + b.id, b.kind === "url" ? "🔗" : "💬")}</span></div>`;
@@ -1081,7 +1084,7 @@ async function renderHome() {
         return out.join("");
       }).join("");
     }
-    homeTilesHtml += `<div class="quick-item full" data-nav="game"><span class="q-label">🎮 بازی پین‌بال</span><span class="q-ic" style="font-size:20px">🕹</span></div>`;
+    homeTilesHtml += `<div class="quick-item full" data-nav="game"><span class="q-label">🎮 بازی پین‌بال</span><span class="q-ic">${ICON_GAME}</span></div>`;
     setHeaderWallet(me.wallet_credit);
     const active = orders.filter((o) => o.status === "approved" && !o.is_custom_config);
     const customCards = customConfigs.map((c) => ({
