@@ -8879,6 +8879,10 @@ def _verify_web_turnstile(request: Request) -> None:
         raise HTTPException(status_code=503, detail=tr("سرویس بررسی امنیتی موقتاً در دسترس نیست."))
 
 
+from miniapp import showcase
+
+showcase.register(app, get_tenant, require_senior_admin, get_verified_user)
+
 app.mount("/", NoCacheStaticFiles(directory=STATIC_DIR, html=True), name="static")
 #‍​‌‌​​​‌‌​‌‌​​‌​‌​‌‌​‌‌​​​‌‌​​‌​‌​‌‌​‌‌‌​​‌‌​‌‌‌‌​‌‌‌​​‌​‍
 # 		   		 		  	 	 		 		   		  	 	 		 			  		 				 			  	 
