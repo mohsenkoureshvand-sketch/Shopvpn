@@ -37,16 +37,16 @@ LEVEL_SENIOR = "senior"    # فقط مالک و مدیر کامل
 
 # (دستور، توضیح فارسی، توضیح انگلیسی، سطح، فقط ربات اصلی؟، داخل منوی «/»؟، راهنمای کاربرد)
 ADMIN_COMMANDS = (
-    ("ui", "حالت ویرایش دکمه‌ها", "Button edit mode", LEVEL_SENIOR, False, False, "فقط مالک"),
-    ("uimenu", "ویرایش منوی پایین", "Edit bottom menu", LEVEL_SENIOR, False, False, "فقط مالک"),
-    ("uicommands", "انتخاب دکمه‌های منوی /", "Choose slash menu items", LEVEL_SENIOR, False, False, "فقط مالک"),
-    ("inbounds", "انتخاب اینباند سرور", "Choose server inbounds", LEVEL_SENIOR, False, False, ""),
-    ("sticker", "تنظیم استیکر بخش‌ها", "Set section sticker", LEVEL_SENIOR, False, False, "فقط مالک"),
-    ("stickers", "فهرست استیکرها", "List stickers", LEVEL_SENIOR, False, False, "فقط مالک"),
-    ("table", "جدول محصولات", "Product table", LEVEL_SENIOR, False, False, "فقط مالک"),
-    ("text", "تغییر متن بخش‌ها", "Change section text", LEVEL_SENIOR, False, False, "فقط مالک"),
-    ("texts", "فهرست متن‌ها", "List texts", LEVEL_SENIOR, False, False, "فقط مالک"),
-    ("uireset", "حذف تغییرات دکمه‌ها", "Reset button changes", LEVEL_SENIOR, False, False, "فقط مالک"),
+    ("ui", "حالت ویرایش دکمه‌ها", "Button edit mode", LEVEL_SENIOR, False, True, "فقط مالک"),
+    ("uimenu", "ویرایش منوی پایین", "Edit bottom menu", LEVEL_SENIOR, False, True, "فقط مالک"),
+    ("uicommands", "انتخاب دکمه‌های منوی /", "Choose slash menu items", LEVEL_SENIOR, False, True, "فقط مالک"),
+    ("inbounds", "انتخاب اینباند سرور", "Choose server inbounds", LEVEL_SENIOR, False, True, ""),
+    ("sticker", "تنظیم استیکر بخش‌ها", "Set section sticker", LEVEL_SENIOR, False, True, "فقط مالک"),
+    ("stickers", "فهرست استیکرها", "List stickers", LEVEL_SENIOR, False, True, "فقط مالک"),
+    ("table", "جدول محصولات", "Product table", LEVEL_SENIOR, False, True, "فقط مالک"),
+    ("text", "تغییر متن بخش‌ها", "Change section text", LEVEL_SENIOR, False, True, "فقط مالک"),
+    ("texts", "فهرست متن‌ها", "List texts", LEVEL_SENIOR, False, True, "فقط مالک"),
+    ("uireset", "حذف تغییرات دکمه‌ها", "Reset button changes", LEVEL_SENIOR, False, True, "فقط مالک"),
     ("admin", "پنل مدیریت", "Admin panel", LEVEL_ADMIN, False, True, ""),
     ("commands", "لیست همه‌ی دستورها", "List all commands", LEVEL_ADMIN, False, True, ""),
     ("ai", "دستیار هوشمند مدیر", "Admin AI assistant", LEVEL_SENIOR, False, True, "نیازمند تنظیم کلید AI"),
@@ -90,10 +90,12 @@ def _user_menu(is_main_bot: bool, lang: str, real_main=None):
     return out
 
 
-def _admin_menu(is_main_bot: bool, is_senior: bool, lang: str, real_main=None):
+def _admin_menu(is_main_bot: bool, is_senior: bool, lang: str, real_main=None, is_owner: bool = True):
     out = []
     real_main = is_main_bot if real_main is None else real_main
-    for cmd, fa, en, level, main_only, in_menu, _hint in ADMIN_COMMANDS:
+    for cmd, fa, en, level, main_only, in_menu, hint in ADMIN_COMMANDS:
+        if hint == "فقط مالک" and not is_owner:
+            continue
         if _hidden_platform(cmd, real_main):
             continue
         if not in_menu or (main_only and not is_main_bot):
@@ -129,13 +131,14 @@ async def sync_admin_commands(bot, db, admin_id: int, is_main_bot: bool = True) 
     """منوی «/» یک مدیر را (کاربری + مدیریتی مجاز) ست می‌کند. اگر مدیر هنوز با بات چت نکرده باشد، بی‌صدا رد می‌شود."""
     try:
         senior = bool(await asyncio.to_thread(db.is_senior_admin, admin_id))
+        owner = bool(await asyncio.to_thread(db.is_owner, admin_id))
         scope = BotCommandScopeChat(chat_id=int(admin_id))
         if not _menu_enabled(db):
             await _clear(bot, scope)
             return True
         full = bool(db.is_full_access_bot(is_main_bot))
         for lang in ("fa", "en"):
-            cmds = (_user_menu(full, lang, is_main_bot) + _admin_menu(full, senior, lang, is_main_bot))[:_MENU_MAX]
+            cmds = (_user_menu(full, lang, is_main_bot) + _admin_menu(full, senior, lang, is_main_bot, is_owner=owner))[:_MENU_MAX]
             await bot.set_my_commands(cmds, scope=scope, language_code=("en" if lang == "en" else None))
         return True
     except Exception:

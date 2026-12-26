@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """متن دلخواه هر بخش و متغیرهایش (بدون وابستگی به aiogram)."""
 import html
+import json
 import re
 
 import sticker_rules
@@ -8,8 +9,11 @@ import sticker_rules
 VARIABLES = {
     "{name}": "نام کاربر", "{link}": "لینک دعوت", "{count}": "تعداد زیرمجموعه",
     "{credit}": "موجودی کیف پول", "{percent}": "درصد پورسانت", "{bonus}": "پاداش هر دعوت",
-    "{threshold}": "تعداد دعوت برای کانفیگ رایگان", "{original}": "متن اصلی ربات",
+    "{threshold}": "تعداد دعوت برای کانفیگ رایگان",
 }
+
+# متن مالک هیچ‌وقت جای متن خودکار ربات را نمی‌گیرد؛ فقط در این سه جا می‌نشیند
+POSITIONS = {"top": "⬆️ بالای متن", "title": "🏷 به‌جای عنوان (خط اول)", "bottom": "⬇️ پایین متن"}
 
 
 def init(db) -> None:
@@ -68,3 +72,55 @@ def render(template: str, variables: dict, original: str, original_is_html: bool
     variables["{original}"] = (original or "") if original_is_html else html.escape(original or "")
     # یک‌بار جایگزینی، تا محتوای متغیرها دوباره تفسیر نشود
     return re.sub(r"\{[a-z]+\}", lambda m: variables.get(m.group(0), m.group(0)), template)
+
+
+def parse(stored: str) -> dict:
+    """متن‌های ذخیره‌شده. متن قدیمی (رشته‌ی ساده) بالای متن اصلی قرار می‌گیرد."""
+    try:
+        data = json.loads(stored)
+    except (TypeError, ValueError):
+        data = None
+    if isinstance(data, dict) and data and set(data) <= set(POSITIONS):
+        return data
+    return {"top": stored} if stored else {}
+
+
+def merge(stored, position: str, value: str) -> str:
+    parts = parse(stored)
+    if "{original}" in parts.get("top", ""):
+        parts.pop("top")
+    parts[position] = value.replace("{original}", "").strip()
+    return json.dumps(parts, ensure_ascii=False)
+
+
+def _is_heading(line: str) -> bool:
+    """خط اول فقط وقتی قابل جایگزینی است که هیچ مقدار خودکاری در آن نباشد."""
+    plain = line.strip()
+    return bool(plain) and not (re.search(r"\d|://|<code|<a |<pre", plain) or plain.endswith(":")
+                                or len(re.findall(r"<[a-z]", plain)) != plain.count("</"))
+
+
+def compose(stored: str, variables: dict, original: str, original_is_html: bool) -> str:
+    """متن نهایی: متن اصلی ربات همیشه کامل می‌ماند."""
+    if "{original}" in stored and "top" in parse(stored) and not stored.startswith("{\""):
+        return render(stored, variables, original, original_is_html)
+    parts = {k: render(v, variables, "", True).strip() for k, v in parse(stored).items()}
+    body = (original or "") if original_is_html else html.escape(original or "")
+    if parts.get("title"):
+        first, sep, rest = body.partition("\n")
+        if sep and _is_heading(first):
+            body = parts["title"] + "\n" + rest
+        else:
+            body = parts["title"] + "\n\n" + body
+    return "\n\n".join(x for x in (parts.get("top"), body, parts.get("bottom")) if x)
+
+
+def compose_rich(stored: str, variables: dict, original_html: str) -> str:
+    """برای پیام‌های جدول‌دار: متن مالک به‌صورت پاراگراف بالا/پایین اضافه می‌شود."""
+    def block(value):
+        value = render(value, variables, "", True).strip()
+        return "<p>" + value.replace("\n", "<br>") + "</p>" if value else ""
+
+    parts = parse(stored)
+    head = "".join(block(parts.get(k, "").replace("{original}", "")) for k in ("top", "title"))
+    return head + original_html + block(parts.get("bottom", ""))

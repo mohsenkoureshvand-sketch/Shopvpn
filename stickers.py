@@ -22,19 +22,19 @@ _SENDS = (SendMessage, SendPhoto, SendVideo, SendAnimation, SendRichMessage)
 
 async def _custom_text(bot, method, p):
     """نسخه‌ی پیام با متن دلخواه مالک."""
+    me = await bot.me()
+    variables = text_rules.values(p["db"], p["user"], p["name"], me.username)
+    if isinstance(method, SendRichMessage):
+        new = text_rules.compose_rich(p["text"], variables, method.rich_message.get("html", ""))
+        return method.model_copy(update={"rich_message": {**method.rich_message, "html": new}})
     is_text = isinstance(method, (SendMessage, EditMessageText))
     original = method.text if is_text else getattr(method, "caption", None)
-    if isinstance(method, SendRichMessage):
-        original, is_text = method.rich_message.get("html", ""), True
     mode = getattr(method, "parse_mode", None)
     if not isinstance(mode, (str, type(None))):  # پیش‌فرضِ خود بات
         mode = bot.default.parse_mode
-    me = await bot.me()
-    variables = text_rules.values(p["db"], p["user"], p["name"], me.username)
-    new = text_rules.render(p["text"], variables, original,
-                            isinstance(method, SendRichMessage) or str(mode).upper() == "HTML")
-    if isinstance(method, SendRichMessage):
-        return SendMessage(chat_id=method.chat_id, text=new, parse_mode="HTML", reply_markup=method.reply_markup)
+    if str(mode).upper().startswith("MARKDOWN"):  # ترکیب با Markdown متن را خراب می‌کند
+        return method
+    new = text_rules.compose(p["text"], variables, original, str(mode).upper() == "HTML")
     if is_text:
         return method.model_copy(update={"text": new, "parse_mode": "HTML", "entities": None})
     return method.model_copy(update={"caption": new, "parse_mode": "HTML", "caption_entities": None})
@@ -119,6 +119,9 @@ def install(bot, dp, db, owner_id) -> None:
         value, state["file"] = state["file"], None
         kind = state["kind"]
         shared = rules.pattern(key)
+        if kind == "text":
+            old = next((v for k, v, _ in text_rules.all_rows(db) if k == shared), None)
+            value = text_rules.merge(old, state["pos"], value)
         stores[kind].save(db, shared, value, title)
         state["last"] = (kind, key, shared, value, title)
         markup = _kb([[("🎯 فقط همین یک دکمه", "stk:one")]]) if shared != key else None
@@ -167,18 +170,21 @@ def install(bot, dp, db, owner_id) -> None:
 
     @router.message(Command("text"), is_owner)
     async def start_text(message: Message):
-        state.update(waiting=True, file=None, kind="text")
+        state.update(waiting=True, file=None, raw=None, kind="text")
         lines = "\n".join(f"{k}  {v}" for k, v in text_rules.VARIABLES.items())
         await message.answer(
-            "متن جدید را بفرستید. بولد، نقل‌قول، مخفی و… که خود تلگرام دارد حفظ می‌شود.\n\n"
+            "متنی که می‌خواهید اضافه شود را بفرستید (متن خود ربات و اعداد و لینک‌ها دست نمی‌خورند). بولد، نقل‌قول، مخفی و… که خود تلگرام دارد حفظ می‌شود.\n\n"
             f"متغیرها (خودکار پر می‌شوند):\n{lines}\n\nلغو: /texts", parse_mode=None)
 
     @router.message(F.text, is_owner,
                     lambda m: state["waiting"] and state["kind"] == "text" and not state["file"] and not m.text.startswith("/"))
     async def got_text(message: Message):
-        state["file"] = message.html_text
-        await message.answer("حالا دکمه‌ای را بزنید که می‌خواهید متنش این باشد.",
-                             reply_markup=_kb([[("❌ انصراف", "stk:cancel")]]), parse_mode=None)
+        state["raw"] = message.html_text
+        await message.answer(
+            "این متن کجا قرار بگیرد؟",
+            reply_markup=_kb([[(t, f"stk:pos:{k}")] for k, t in text_rules.POSITIONS.items()]
+                             + [[("❌ انصراف", "stk:cancel")]]),
+            parse_mode=None)
 
     @router.message(Command("texts"), is_owner)
     async def show_texts(message: Message):
@@ -202,6 +208,10 @@ def install(bot, dp, db, owner_id) -> None:
         if action == "set" and state["file"] and state["kind"] == "sticker":
             state["waiting"] = False
             await record(call.bot, call.message.chat.id, rest[0], rules.DELIVERY[rest[0]])
+        elif action == "pos" and state.get("raw") and state.get("kind") == "text" and rest[0] in text_rules.POSITIONS:
+            state.update(file=state["raw"], raw=None, pos=rest[0], waiting=True)
+            await call.message.edit_text("حالا دکمه‌ای را بزنید که این متن برای بخش آن است.",
+                                         reply_markup=_kb([[("❌ انصراف", "stk:cancel")]]), parse_mode=None)
         elif action == "cancel":
             state.update(waiting=False, file=None)
             await call.message.edit_text("لغو شد.", parse_mode=None)

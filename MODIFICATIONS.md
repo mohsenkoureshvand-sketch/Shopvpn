@@ -27,4 +27,6 @@ Modified by mohsenkoureshvand-sketch on 2026-12-25, under the same license (see 
 
 2026-12-26: per-section custom texts, /text and /texts (10.6.0.13).
 
+- 10.6.0.14: custom section texts are added around the original bot text (auto-filled values are never removed); owner commands listed in the "/" menu.
+
 Changes: owner-only button editor (/ui), install/update/source addresses point to this fork.
