@@ -592,9 +592,13 @@ def serve_index(tenant: Tenant = Depends(get_tenant)):
     html = html.replace("{{STORE_NAME}}", html_lib.escape(store_name))
     html = html.replace("{{BANNER_TEXT}}", html_lib.escape(banner_text))
 
-    theme = tenant.db.get_setting("miniapp_theme", "clean-light")
+    # یک بار بعد از آپدیت: تم لاکچری فعال می‌شود؛ بعد از آن انتخاب مدیر محترم است
+    if tenant.db.get_setting("luxury_theme_applied", "") != "1":
+        tenant.db.set_setting("miniapp_theme", "luxury")
+        tenant.db.set_setting("luxury_theme_applied", "1")
+    theme = tenant.db.get_setting("miniapp_theme", "luxury")
     if theme not in MINIAPP_THEMES:
-        theme = "clean-light"
+        theme = "luxury"
     html = html.replace("{{THEME}}", theme)
 
     header_image = tenant.db.get_setting("header_image_data", "")
@@ -8222,9 +8226,9 @@ class BrandingUpdate(BaseModel):
 @app.get("/api/admin/settings/branding")
 def api_admin_get_branding(auth=Depends(require_senior_admin)):
     _, db, _ = auth
-    theme = db.get_setting("miniapp_theme", "clean-light")
+    theme = db.get_setting("miniapp_theme", "luxury")
     if theme not in MINIAPP_THEMES:
-        theme = "clean-light"
+        theme = "luxury"
     return {
         "store_name": render_stored_setting("store_name", db.get_setting("store_name", "⚡ SHOP VPN")),
         "banner_text": render_stored_setting("miniapp_banner_text", db.get_setting("miniapp_banner_text", "اتصال امن و پایدار برقرار است")),
