@@ -18,6 +18,8 @@ import widgets
 import re
 import asyncio
 import first_buy
+import invoice
+from price_display import compare_price_for
 import logging
 logger = logging.getLogger("handlers_user")
 from service_alerts import send_service_alert
@@ -1747,60 +1749,34 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             return 0
         return int(data.get("buy_users") or 0)
 
+    def _invoice_specs(product, users: int = 0, included_users: int = 0) -> list:
+        specs = []
+        if "product_kind" in product.keys() and product["product_kind"] == "panel_account":
+            specs.append("🔑 تحویل: اطلاعات ورود پنل (آدرس، یوزر و پسورد)")
+        if product["is_auto_provision"]:
+            if product["auto_provision_volume_gb"]:
+                specs.append(f"📊 حجم: {product['auto_provision_volume_gb']} گیگ")
+            if product["duration_days"]:
+                specs.append(f"⏳ مدت: {product['duration_days']} روز")
+        if users or included_users:
+            specs.append(f"👥 کاربر همزمان: {users or included_users}")
+        return specs
+
+    def _invoice_original(product, unit_price: int, quantity: int) -> int:
+        return (compare_price_for(product, unit_price) or unit_price) * quantity
+
     def _product_confirm_text(product, quantity: int, stock: int, wallet_credit: int, discount_amount: int = 0, discount_label: str = "", tier_info: dict = None, users: int = 0, included_users: int = 0) -> str:
         unit_price = ul.price_for_users(product, users)
-        stock_line = (
-            db.get_text(
-                "handlers_user.product.stock_line_auto",
-                "⚡️ این محصول خودکار و لحظه‌ای ساخته می‌شود (محدودیت موجودی ندارد)\n",
-            ) if product["is_auto_provision"] else
-            db.get_text("handlers_user.product.stock_line_count", "📊 موجودی: {stock} عدد\n").format(stock=stock)
-        )
-        text = db.get_text(
-            "handlers_user.product.confirm_header",
-            "📦 {name}\n💰 قیمت واحد: {price} تومان\n📝 توضیحات: {description}\n",
-        ).format(name=product["name"], price=price_label_plain(product, unit_price, suffix=""), description=product["description"] or "---")
-        text += stock_line
-        if "product_kind" in product.keys() and product["product_kind"] == "panel_account":
-            text += db.get_text("handlers_user.product.panel_account_line", "🔑 تحویل: اطلاعات ورود پنل (آدرس، یوزر و پسورد)\n")
-        if product["is_auto_provision"] and (product["auto_provision_volume_gb"] or product["duration_days"]):
-            volume_gb = product["auto_provision_volume_gb"]
-            duration_days = product["duration_days"]
-            spec_parts = []
-            if volume_gb:
-                spec_parts.append(db.get_text("handlers_user.product.spec_volume", "📦 حجم: {volume} گیگ").format(volume=volume_gb))
-            if duration_days:
-                spec_parts.append(db.get_text("handlers_user.product.spec_duration", "⏳ مدت: {duration} روز").format(duration=duration_days))
-            text += " | ".join(spec_parts) + "\n"
-        if users or included_users:
-            text += db.get_text("handlers_user.product.users_line", "👥 تعداد کاربر همزمان: {users}\n").format(users=users or included_users)
-        total_price = unit_price * quantity
-        if quantity > 1:
-            text += db.get_text(
-                "handlers_user.product.quantity_total_line",
-                "\n🔢 تعداد انتخابی: {quantity} عدد\n💵 جمع کل: {total} تومان\n",
-            ).format(quantity=quantity, total=f"{total_price:,}")
-        if tier_info and tier_info.get("first_buy"):
-            text += (f"\n🎁 تخفیف خرید اول ({tier_info['percent']}٪): -{tier_info['amount']:,} تومان\n"
-                     f"💵 مبلغ پس از تخفیف: {tier_info['total_after']:,} تومان\n")
-            total_price = tier_info["total_after"]
-        elif tier_info and tier_info["amount"] > 0:
-            text += db.get_text(
-                "handlers_user.product.tier_discount_line",
-                "\n{icon} تخفیف سطح {title} ({percent}٪): -{amount} تومان\n",
-            ).format(icon=tier_info["icon"], title=tier_info["title"], percent=tier_info["percent"], amount=f"{tier_info['amount']:,}")
-            text += db.get_text(
-                "handlers_user.product.tier_total_after_line", "💵 مبلغ پس از تخفیف سطح: {total} تومان\n"
-            ).format(total=f"{tier_info['total_after']:,}")
-            total_price = tier_info["total_after"]
-        if discount_amount > 0:
-            text += db.get_text(
-                "handlers_user.product.discount_code_line",
-                "\n🎟 کد تخفیف «{label}» به‌صورت خودکار اعمال شد: -{amount} تومان\n",
-            ).format(label=discount_label, amount=f"{discount_amount:,}")
-            text += db.get_text(
-                "handlers_user.product.discount_total_after_line", "💵 مبلغ پس از تخفیف: {total} تومان\n"
-            ).format(total=f"{total_price - discount_amount:,}")
+        total_price = tier_info["total_after"] if tier_info else unit_price * quantity
+        specs = _invoice_specs(product, users, included_users)
+        if not product["is_auto_provision"]:
+            specs.append(f"📦 موجودی: {stock} عدد")
+        title = db.get_text("handlers_user.invoice.title", "✅ <b>پیش‌فاکتور سرویس شما آماده شد</b>")
+        text = title + "\n\n" + invoice.build(
+            product["name"], product["description"], specs, quantity,
+            _invoice_original(product, unit_price, quantity), max(total_price - discount_amount, 0),
+            invoice.discount_lines(tier_info, quantity, discount_amount, discount_label),
+        ) + "\n"
         _pm_allowed = db.get_product_payment_methods(product["id"])
         if wallet_credit > 0 and _pm_allowed is not None and "wallet" not in _pm_allowed:
             text += db.get_text(
@@ -1816,6 +1792,8 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             text += db.get_text(
                 "handlers_user.product.wallet_debt_line", "\n📉 بدهی فعلی کیف پول شما: {amount} تومان\n"
             ).format(amount=f"{-wallet_credit:,}")
+        if product["is_auto_provision"] or stock > 0:
+            text += "\n" + db.get_text("handlers_user.invoice.footer", "❗️ برای پرداخت، دکمه‌ی زیر را بزنید.")
         return text
 
     async def _apply_pending_discount(state: FSMContext, total_price: int, product_id: int = None, user_id: int = None):
@@ -2033,24 +2011,10 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
         )
         await state.set_state(None)
 
-        price_after_code = total_price - discount_amount
-        wallet_used_preview = (await asyncio.to_thread(db.plan_wallet_spend, message.from_user.id, price_after_code))["wallet_used"]
-        final_preview = price_after_code - wallet_used_preview
-
-        text = (
-            f"✅ کد تخفیف اعمال شد!\n\n"
-            f"📦 {product['name']}\n"
-            f"🔢 تعداد: {quantity} عدد\n"
-            f"💰 قیمت کل: {tier_info['total']:,} تومان\n"
-        )
-        if tier_info["amount"] > 0:
-            label = "تخفیف" if tier_info.get("first_buy") else "تخفیف سطح"
-            text += f"{tier_info['icon']} {label} {tier_info['title']}: {tier_info['amount']:,} تومان\n"
-        text += f"🎟 تخفیف کد: {discount_amount:,} تومان\n"
-        if wallet_used_preview > 0:
-            text += f"👛 اعمال کیف پول: {wallet_used_preview:,} تومان\n"
-        text += f"💵 مبلغ نهایی قابل پرداخت: {final_preview:,} تومان\n"
-        text += f"📊 موجودی: {stock} عدد"
+        wallet_credit = await asyncio.to_thread(db.get_wallet_credit, message.from_user.id)
+        included = 0 if users else await asyncio.to_thread(ul.included_users, db, product)
+        text = "🎟 کد تخفیف اعمال شد!\n\n" + _product_confirm_text(
+            product, quantity, stock, wallet_credit, discount_amount, code_row["code"], tier_info, users, included)
 
         await message.answer(text, reply_markup=kb.product_confirm_kb(
             db, product_id, quantity, max(stock, quantity), 10 if tier_info["title"] and not tier_info.get("first_buy") else 0, users_change=bool(users),
@@ -2837,21 +2801,19 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
 
             after_buy_text = (await asyncio.to_thread(db.get_setting, "after_buy_text"))
 
-            text = f"{after_buy_text}\n\n"
-            if quantity > 1:
-                text += f"🔢 تعداد: {quantity} عدد\n"
-            if users:
-                text += f"👥 تعداد کاربر همزمان: {users}\n"
-            if discount_amount:
-                text += f"🎟 تخفیف کد: {discount_amount:,} تومان\n"
-            if wallet_used:
-                text += f"👛 استفاده از کیف پول: {wallet_used:,} تومان\n"
-            text += f"💰 مبلغ نهایی قابل پرداخت: {order['final_price']:,} تومان\n\n"
-            text += "لطفاً روش پرداخت را انتخاب کنید:"
+            unit_price = ul.price_for_users(product, users)
+            text = "✅ <b>پیش‌فاکتور سرویس شما ایجاد شد</b>\n\n" + invoice.build(
+                product["name"], product["description"], _invoice_specs(product, users), quantity,
+                _invoice_original(product, unit_price, quantity), order["final_price"],
+                invoice.discount_lines(tier_info, quantity, discount_amount), wallet_used,
+            )
+            if after_buy_text:
+                text += "\n\n" + invoice.md_to_html(after_buy_text)
+            text += "\n\n❗️ لطفاً یکی از روش‌های پرداخت زیر را انتخاب کنید:"
 
             await _safe_edit(
                 call.message,
-                text, parse_mode="Markdown",
+                text, parse_mode="HTML",
                 reply_markup=kb.payment_choice_kb(
                     crypto_payment.crypto_payment_available(db),
                     abangateway_payment.abangateway_payment_available(db),
