@@ -50,7 +50,7 @@ def register(app, get_tenant, require_admin, get_user):
     @app.post("/api/admin/showcase")
     def showcase_admin_add(place: str = Form(...), kind: str = Form(...), title: str = Form(""),
                            text: str = Form(""), button: str = Form(""), link: str = Form(""),
-                           until: str = Form(""), media: UploadFile = File(None),
+                           until: str = Form(""), style: str = Form(""), media: UploadFile = File(None),
                            auth=Depends(require_admin)):
         _, db, tenant = auth
         name = None
@@ -60,6 +60,7 @@ def register(app, get_tenant, require_admin, get_user):
                     raise store.ShowcaseError("فایل ویدیو یا عکس را انتخاب کنید.")
                 name, kind = store.save_media(tenant.tenant_id, media.file)
             item = store.clean(place, kind, title, text, button, link, until)
+            item["style"] = store.clean_style(style)
             if name:
                 item["media"] = name
             return store.add(db, item)
