@@ -96,6 +96,7 @@ from database import Database, MENU_BUTTON_META, DEFAULT_MENU_ORDER, PAYMENT_MET
 from db.tickets import normalize_priority as ticket_priority
 from service_alerts import send_service_alert_sync
 from admin_panel.config_delivery_web import deliver_config_to_user_web
+import first_buy
 from miniapp.auth import validate_init_data
 from sub_info import fetch_sub_info
 from aiogram import Bot
@@ -1662,6 +1663,14 @@ async def api_catalog_category_image(cat_id: int, auth=Depends(get_verified_user
 def api_catalog(auth=Depends(get_verified_user)):
     tg_id, db, _ = auth
     categories = db.get_categories(active_only=True)
+    first_pct = first_buy.percent_for(db, tg_id)
+
+    def _first_price(p):
+        if not first_pct:
+            return {}
+        return {"name": f"{p['name']} 🎁", "price": first_buy.discounted(p["price"], first_pct),
+                "original_price": p["price"]}
+
     result = []
     for c in categories:
         products = db.get_products(c["id"], active_only=True)
@@ -1681,6 +1690,7 @@ def api_catalog(auth=Depends(get_verified_user)):
                     "description": p["description"],
                     "stock": None if p["is_auto_provision"] else db.count_available_configs(p["id"]),
                     "is_auto_provision": bool(p["is_auto_provision"]),
+                    **_first_price(p),
                 }
                 for p in products
             ],
@@ -2752,7 +2762,7 @@ def api_tier_quote(product_id: int, quantity: int = 1, auth=Depends(get_verified
     product = db.get_product(product_id)
     if not product or not product["is_active"]:
         raise HTTPException(status_code=404, detail=tr("محصول یافت نشد."))
-    return db.get_tier_price_info(tg_id, product["price"], max(1, quantity))
+    return first_buy.price_info(db, tg_id, product["price"], max(1, quantity))
 
 
 @app.post("/api/orders")
@@ -2781,7 +2791,7 @@ async def api_create_order(body: OrderCreate, request: Request, auth=Depends(req
         if quantity > stock:
             raise HTTPException(status_code=400, detail=tr(f"موجودی کافی نیست. فقط {stock} عدد موجود است."))
 
-    tier_info = db.get_tier_price_info(tg_id, product["price"], quantity)
+    tier_info = first_buy.price_info(db, tg_id, product["price"], quantity)
     total_price = tier_info["total_after"]
     discount_code_id = None
     discount_amount = 0
