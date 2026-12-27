@@ -2873,7 +2873,7 @@ async function renderPurchasePanel(productId, p, quantity, discountCode) {
   try {
     tier = await api(`/api/tier-quote?product_id=${productId}&quantity=${quantity}`);
   } catch (e) {}
-  const step = tier.title ? 10 : 0;
+  const step = tier.title && !tier.first_buy ? 10 : 0;
   content.innerHTML = `
     <button class="btn outline small" id="back-to-store-btn" style="width:auto;margin-bottom:12px">→ بازگشت به فروشگاه</button>
     <div class="eyebrow">خرید محصول</div>
@@ -2897,8 +2897,8 @@ async function renderPurchasePanel(productId, p, quantity, discountCode) {
         value="${discountCode ? escHtml(discountCode) : ""}" style="direction:ltr;text-align:left;margin-top:10px" />
       ${tier.amount > 0 ? `
       <div class="stat-row" style="margin-top:10px"><span>جمع کل</span><b>${fmt(tier.total)} تومان</b></div>
-      <div class="stat-row"><span>${tier.icon} تخفیف سطح ${escHtml(tier.title)} (${tier.percent}٪)</span><b>-${fmt(tier.amount)} تومان</b></div>
-      <div class="stat-row"><span>مبلغ پس از تخفیف سطح</span><b>${fmt(tier.total_after)} تومان</b></div>`
+      <div class="stat-row"><span>${tier.icon} ${tier.first_buy ? "تخفیف" : "تخفیف سطح"} ${escHtml(tier.title)} (${tier.percent}٪)</span><b>-${fmt(tier.amount)} تومان</b></div>
+      <div class="stat-row"><span>${tier.first_buy ? "مبلغ پس از تخفیف" : "مبلغ پس از تخفیف سطح"}</span><b>${fmt(tier.total_after)} تومان</b></div>`
       : `<div class="stat-row" style="margin-top:10px"><span>جمع کل</span><b>${fmt(tier.total)} تومان</b></div>`}
       <button class="btn" id="confirm-purchase-btn" style="margin-top:10px">✅ تایید و ادامه</button>
     </div>
