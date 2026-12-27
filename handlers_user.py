@@ -1508,7 +1508,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             )
             await message.answer(text)
             return
-        tier_info = await _purchase_info(message.from_user.id, product["price"], 1)
+        tier_info = await _purchase_info(message.from_user.id, product["price"], 1, product["id"])
         discount_amount, discount_label = await _apply_pending_discount(
             state, tier_info["total_after"], product_id, user_id=message.from_user.id
         )
@@ -1700,9 +1700,10 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             title = db.get_text("handlers_user.category.choose_sub", "یک زیردسته یا محصول را انتخاب کنید:")
         else:
             title = db.get_text("handlers_user.category.choose_product", "یک محصول را انتخاب کنید:")
-        first_pct = await asyncio.to_thread(first_buy.percent_for, db, call.from_user.id) if products else 0
-        if first_pct:
-            title = f"🎁 هدیه اولین خرید: {first_pct}٪ تخفیف روی پلن‌های زیر\n\n{title}"
+        first_offers = await asyncio.to_thread(
+            first_buy.offers, db, call.from_user.id, [p["id"] for p in products]) if products else {}
+        if first_offers:
+            title = f"{first_buy.header(db, first_offers)}\n\n{title}"
         category = await asyncio.to_thread(db.get_category, cat_id)
         category_description = (category["description"] or "") if category and "description" in category.keys() else ""
         display_title = f"{title}\n\n📝 {category_description}" if category_description else title
@@ -1720,23 +1721,23 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
                 await state.update_data(cat_media_ids=sent_ids)
             menu_text = title if (caption_sent or not category_description) else display_title
             await call.bot.send_message(
-                chat_id, menu_text, reply_markup=kb.products_kb(db, products, cat_id, children, first_pct),
+                chat_id, menu_text, reply_markup=kb.products_kb(db, products, cat_id, children, first_offers),
             )
             await call.answer()
             return
         await _safe_edit(
             call.message,
             display_title,
-            reply_markup=kb.products_kb(db, products, cat_id, children, first_pct),
+            reply_markup=kb.products_kb(db, products, cat_id, children, first_offers),
         )
         await call.answer()
 
     async def _tier_info(user_id: int, unit_price: int, quantity: int) -> dict:
         return await asyncio.to_thread(db.get_tier_price_info, user_id, unit_price, quantity)
 
-    async def _purchase_info(user_id: int, unit_price: int, quantity: int) -> dict:
+    async def _purchase_info(user_id: int, unit_price: int, quantity: int, product_id: int) -> dict:
         # قیمت خرید محصول (نه تمدید): تخفیف سطح یا تخفیف خرید اول
-        return await asyncio.to_thread(first_buy.price_info, db, user_id, unit_price, quantity)
+        return await asyncio.to_thread(first_buy.price_info, db, user_id, unit_price, quantity, product_id)
 
     async def _users_option(product) -> int:
         return await asyncio.to_thread(ul.selectable_max_users, db, product)
@@ -1914,7 +1915,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
         users = _chosen_users(data, product)
         included = 0 if users else await asyncio.to_thread(ul.included_users, db, product)
         wallet_credit = (await asyncio.to_thread(db.get_wallet_credit, call.from_user.id))
-        tier_info = await _purchase_info(call.from_user.id, ul.price_for_users(product, users), quantity)
+        tier_info = await _purchase_info(call.from_user.id, ul.price_for_users(product, users), quantity, product["id"])
         discount_amount, discount_label = await _apply_pending_discount(
             state, tier_info["total_after"], product["id"], user_id=call.from_user.id
         )
@@ -2012,7 +2013,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
         quantity = max(1, min(quantity, stock)) if stock > 0 else quantity
 
         users = _chosen_users(data, product)
-        tier_info = await _purchase_info(message.from_user.id, ul.price_for_users(product, users), quantity)
+        tier_info = await _purchase_info(message.from_user.id, ul.price_for_users(product, users), quantity, product["id"])
         total_price = tier_info["total_after"]
         code_row = (await asyncio.to_thread(db.get_discount_code, message.text.strip()))
         invalid_reason = (await asyncio.to_thread(
@@ -2728,7 +2729,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
         allowed_methods = (await asyncio.to_thread(db.get_product_payment_methods, product_id))
         wallet_allowed = allowed_methods is None or "wallet" in allowed_methods
 
-        tier_info = await _purchase_info(call.from_user.id, ul.price_for_users(product, users), quantity)
+        tier_info = await _purchase_info(call.from_user.id, ul.price_for_users(product, users), quantity, product["id"])
         total_price = tier_info["total_after"]
         price_after_code = max(total_price - discount_amount, 0)
         
@@ -10011,7 +10012,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
 
         allowed_methods = await asyncio.to_thread(db.get_product_payment_methods, product_id)
         wallet_allowed = allowed_methods is None or "wallet" in allowed_methods
-        tier_info = await _purchase_info(user_id, product["price"], quantity)
+        tier_info = await _purchase_info(user_id, product["price"], quantity, product["id"])
         total_price = tier_info["total_after"]
         wallet_credit = await asyncio.to_thread(db.get_wallet_credit, user_id)
         plan = await asyncio.to_thread(db.plan_wallet_spend, user_id, total_price, wallet_allowed)
