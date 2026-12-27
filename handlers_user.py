@@ -17,6 +17,7 @@ import account_naming
 import widgets
 import re
 import asyncio
+import first_buy
 import logging
 logger = logging.getLogger("handlers_user")
 from service_alerts import send_service_alert
@@ -1507,12 +1508,12 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             )
             await message.answer(text)
             return
-        tier_info = await _tier_info(message.from_user.id, product["price"], 1)
+        tier_info = await _purchase_info(message.from_user.id, product["price"], 1)
         discount_amount, discount_label = await _apply_pending_discount(
             state, tier_info["total_after"], product_id, user_id=message.from_user.id
         )
         text = _product_confirm_text(product, 1, stock, wallet_credit, discount_amount, discount_label, tier_info)
-        await message.answer(text, reply_markup=kb.product_confirm_kb(db, product_id, 1, stock, 10 if tier_info["title"] else 0))
+        await message.answer(text, reply_markup=kb.product_confirm_kb(db, product_id, 1, stock, 10 if tier_info["title"] and not tier_info.get("first_buy") else 0))
 
     async def _handle_referral_invite_rewards(bot: Bot, referrer_id: int, reward_info: dict):
         """پیام‌ها به دعوت‌کننده می‌رود؛ پس باید به زبان خودِ او رندر شوند، نه زبان
@@ -1699,6 +1700,9 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             title = db.get_text("handlers_user.category.choose_sub", "یک زیردسته یا محصول را انتخاب کنید:")
         else:
             title = db.get_text("handlers_user.category.choose_product", "یک محصول را انتخاب کنید:")
+        first_pct = await asyncio.to_thread(first_buy.percent_for, db, call.from_user.id) if products else 0
+        if first_pct:
+            title = f"🎁 هدیه اولین خرید: {first_pct}٪ تخفیف روی پلن‌های زیر\n\n{title}"
         category = await asyncio.to_thread(db.get_category, cat_id)
         category_description = (category["description"] or "") if category and "description" in category.keys() else ""
         display_title = f"{title}\n\n📝 {category_description}" if category_description else title
@@ -1716,19 +1720,23 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
                 await state.update_data(cat_media_ids=sent_ids)
             menu_text = title if (caption_sent or not category_description) else display_title
             await call.bot.send_message(
-                chat_id, menu_text, reply_markup=kb.products_kb(db, products, cat_id, children),
+                chat_id, menu_text, reply_markup=kb.products_kb(db, products, cat_id, children, first_pct),
             )
             await call.answer()
             return
         await _safe_edit(
             call.message,
             display_title,
-            reply_markup=kb.products_kb(db, products, cat_id, children),
+            reply_markup=kb.products_kb(db, products, cat_id, children, first_pct),
         )
         await call.answer()
 
     async def _tier_info(user_id: int, unit_price: int, quantity: int) -> dict:
         return await asyncio.to_thread(db.get_tier_price_info, user_id, unit_price, quantity)
+
+    async def _purchase_info(user_id: int, unit_price: int, quantity: int) -> dict:
+        # قیمت خرید محصول (نه تمدید): تخفیف سطح یا تخفیف خرید اول
+        return await asyncio.to_thread(first_buy.price_info, db, user_id, unit_price, quantity)
 
     async def _users_option(product) -> int:
         return await asyncio.to_thread(ul.selectable_max_users, db, product)
@@ -1771,7 +1779,11 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
                 "handlers_user.product.quantity_total_line",
                 "\n🔢 تعداد انتخابی: {quantity} عدد\n💵 جمع کل: {total} تومان\n",
             ).format(quantity=quantity, total=f"{total_price:,}")
-        if tier_info and tier_info["amount"] > 0:
+        if tier_info and tier_info.get("first_buy"):
+            text += (f"\n🎁 تخفیف خرید اول ({tier_info['percent']}٪): -{tier_info['amount']:,} تومان\n"
+                     f"💵 مبلغ پس از تخفیف: {tier_info['total_after']:,} تومان\n")
+            total_price = tier_info["total_after"]
+        elif tier_info and tier_info["amount"] > 0:
             text += db.get_text(
                 "handlers_user.product.tier_discount_line",
                 "\n{icon} تخفیف سطح {title} ({percent}٪): -{amount} تومان\n",
@@ -1902,13 +1914,13 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
         users = _chosen_users(data, product)
         included = 0 if users else await asyncio.to_thread(ul.included_users, db, product)
         wallet_credit = (await asyncio.to_thread(db.get_wallet_credit, call.from_user.id))
-        tier_info = await _tier_info(call.from_user.id, ul.price_for_users(product, users), quantity)
+        tier_info = await _purchase_info(call.from_user.id, ul.price_for_users(product, users), quantity)
         discount_amount, discount_label = await _apply_pending_discount(
             state, tier_info["total_after"], product["id"], user_id=call.from_user.id
         )
         text = _product_confirm_text(product, quantity, stock, wallet_credit, discount_amount, discount_label, tier_info, users, included)
         await _safe_edit(call.message, text, reply_markup=kb.product_confirm_kb(
-            db, product["id"], quantity, stock, 10 if tier_info["title"] else 0, users_change=bool(users),
+            db, product["id"], quantity, stock, 10 if tier_info["title"] and not tier_info.get("first_buy") else 0, users_change=bool(users),
         ))
 
     @router.callback_query(F.data.startswith("buy_users_pick:"))
@@ -2000,7 +2012,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
         quantity = max(1, min(quantity, stock)) if stock > 0 else quantity
 
         users = _chosen_users(data, product)
-        tier_info = await _tier_info(message.from_user.id, ul.price_for_users(product, users), quantity)
+        tier_info = await _purchase_info(message.from_user.id, ul.price_for_users(product, users), quantity)
         total_price = tier_info["total_after"]
         code_row = (await asyncio.to_thread(db.get_discount_code, message.text.strip()))
         invalid_reason = (await asyncio.to_thread(
@@ -2031,7 +2043,8 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             f"💰 قیمت کل: {tier_info['total']:,} تومان\n"
         )
         if tier_info["amount"] > 0:
-            text += f"{tier_info['icon']} تخفیف سطح {tier_info['title']}: {tier_info['amount']:,} تومان\n"
+            label = "تخفیف" if tier_info.get("first_buy") else "تخفیف سطح"
+            text += f"{tier_info['icon']} {label} {tier_info['title']}: {tier_info['amount']:,} تومان\n"
         text += f"🎟 تخفیف کد: {discount_amount:,} تومان\n"
         if wallet_used_preview > 0:
             text += f"👛 اعمال کیف پول: {wallet_used_preview:,} تومان\n"
@@ -2039,7 +2052,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
         text += f"📊 موجودی: {stock} عدد"
 
         await message.answer(text, reply_markup=kb.product_confirm_kb(
-            db, product_id, quantity, max(stock, quantity), 10 if tier_info["title"] else 0, users_change=bool(users),
+            db, product_id, quantity, max(stock, quantity), 10 if tier_info["title"] and not tier_info.get("first_buy") else 0, users_change=bool(users),
         ))
 
     async def _report_order_to_group(bot: Bot, order_id: int, caption: str, reply_markup, receipt_file_id: str = None, receipt_type: str = "photo") -> bool:
@@ -2715,7 +2728,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
         allowed_methods = (await asyncio.to_thread(db.get_product_payment_methods, product_id))
         wallet_allowed = allowed_methods is None or "wallet" in allowed_methods
 
-        tier_info = await _tier_info(call.from_user.id, ul.price_for_users(product, users), quantity)
+        tier_info = await _purchase_info(call.from_user.id, ul.price_for_users(product, users), quantity)
         total_price = tier_info["total_after"]
         price_after_code = max(total_price - discount_amount, 0)
         
@@ -9998,7 +10011,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
 
         allowed_methods = await asyncio.to_thread(db.get_product_payment_methods, product_id)
         wallet_allowed = allowed_methods is None or "wallet" in allowed_methods
-        tier_info = await _tier_info(user_id, product["price"], quantity)
+        tier_info = await _purchase_info(user_id, product["price"], quantity)
         total_price = tier_info["total_after"]
         wallet_credit = await asyncio.to_thread(db.get_wallet_credit, user_id)
         plan = await asyncio.to_thread(db.plan_wallet_spend, user_id, total_price, wallet_allowed)
@@ -10018,7 +10031,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             await message.answer(
                 text,
                 reply_markup=kb.product_confirm_kb(
-                    db, product_id, quantity, max(stock_display, quantity), 10 if tier_info["title"] else 0
+                    db, product_id, quantity, max(stock_display, quantity), 10 if tier_info["title"] and not tier_info.get("first_buy") else 0
                 ),
             )
             return

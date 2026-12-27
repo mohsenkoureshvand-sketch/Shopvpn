@@ -9,6 +9,7 @@
 """
 
 from price_display import price_label_plain, price_label_button, plain_range
+import first_buy
 from aiogram.types import (
     ReplyKeyboardMarkup,
     ReplyKeyboardRemove,
@@ -465,7 +466,7 @@ def _product_back_cb(db, product_id) -> str:
     return "back_categories"
 
 
-def products_kb(db, products, category_id, children=None) -> InlineKeyboardMarkup:
+def products_kb(db, products, category_id, children=None, first_pct: int = 0) -> InlineKeyboardMarkup:
     rows = []
     for sub in (children or []):
         label = emoji_prefs.with_emoji(emoji_prefs.category_emoji(db, sub), sub["name"])
@@ -485,6 +486,8 @@ def products_kb(db, products, category_id, children=None) -> InlineKeyboardMarku
                      for key, title, color in product_table.HEADER])
         for p, row in zip(products, product_table.cells(products)):
             sold_out = not (p["is_active"] and (p["is_auto_provision"] or db.count_available_configs(p["id"]) > 0))
+            if first_pct and not sold_out:
+                row[0] = (f"🎁 {first_buy.discounted(p['price'], first_pct):,} تومان", "success")
             if sold_out:
                 row[2] = (f"⛔️ {row[2][0]}", row[2][1])
             rows.append([InlineKeyboardButton(text=tr(text), callback_data=f"prod:{p['id']}", style=color)
@@ -513,6 +516,11 @@ def products_kb(db, products, category_id, children=None) -> InlineKeyboardMarku
             btn = InlineKeyboardButton(text=btn.text, callback_data=btn.callback_data, style=own_style)
             if price_btn is not None:
                 price_btn = InlineKeyboardButton(text=price_btn.text, callback_data=price_btn.callback_data, style=own_style)
+        if first_pct and in_stock:  # قیمت خرید اول به‌جای قیمت عادی
+            new_price = f"{first_buy.discounted(p['price'], first_pct):,} تومان"
+            gift = InlineKeyboardButton(
+                text=f"{p['name']} - {new_price} 🎁 {first_pct}٪", callback_data=f"prod:{p['id']}", style="success")
+            btn, price_btn = gift, None
         if price_btn is None:
             rows.append([btn])
         elif price_first:

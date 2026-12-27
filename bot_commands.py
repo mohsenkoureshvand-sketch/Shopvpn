@@ -43,6 +43,7 @@ ADMIN_COMMANDS = (
     ("inbounds", "انتخاب اینباند سرور", "Choose server inbounds", LEVEL_SENIOR, False, True, ""),
     ("sticker", "تنظیم استیکر بخش‌ها", "Set section sticker", LEVEL_SENIOR, False, True, "فقط مالک"),
     ("stickers", "فهرست استیکرها", "List stickers", LEVEL_SENIOR, False, True, "فقط مالک"),
+    ("firstbuy", "تخفیف خرید اول", "First purchase discount", LEVEL_SENIOR, False, True, "فقط مالک"),
     ("table", "جدول محصولات", "Product table", LEVEL_SENIOR, False, True, "فقط مالک"),
     ("text", "تغییر متن بخش‌ها", "Change section text", LEVEL_SENIOR, False, True, "فقط مالک"),
     ("texts", "فهرست متن‌ها", "List texts", LEVEL_SENIOR, False, True, "فقط مالک"),
