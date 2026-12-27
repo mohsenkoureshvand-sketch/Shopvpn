@@ -20,6 +20,34 @@ MEDIA_NAME = re.compile(r"^[a-f0-9]{32}\.(%s)$" % "|".join(TYPES))
 _lock = threading.Lock()
 
 
+STYLE_CHOICES = {
+    "font": ("vazir", "lalezar", "marhey", "reem", "rakkas", "ruqaa", "nastaliq"),
+    "effect": ("none", "gold", "gradient", "neon", "rainbow", "shine"),
+    "anim": ("fade", "zoom", "slide", "wipe", "bounce"),
+    "bg": ("emerald", "gold", "purple", "crimson", "ocean", "black", "custom"),
+}
+COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def clean_style(raw) -> dict:
+    """فقط مقدارهای مجاز نگه داشته می‌شوند (این‌ها داخل CSS قرار می‌گیرند)."""
+    try:
+        data = json.loads(raw or "{}") if isinstance(raw, str) else dict(raw or {})
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    style = {k: data[k] for k, allowed in STYLE_CHOICES.items() if data.get(k) in allowed}
+    for k in ("color", "color2", "bgcolor"):
+        if isinstance(data.get(k), str) and COLOR.match(data[k]):
+            style[k] = data[k]
+    try:
+        style["size"] = max(16, min(56, int(data["size"])))
+    except (KeyError, TypeError, ValueError):
+        pass
+    return style
+
+
 class ShowcaseError(ValueError):
     pass
 
