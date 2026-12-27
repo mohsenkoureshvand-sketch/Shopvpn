@@ -20,12 +20,45 @@
     return String(item.text || item.title || "").split("\n").map((x) => x.trim()).filter(Boolean);
   }
 
+  const FONTS = {
+    vazir: ["وزیر (ساده)", "Vazirmatn"], lalezar: ["لاله‌زار (درشت تبلیغاتی)", "Lalezar"],
+    marhey: ["مرحی (فانتزی)", "Marhey"], reem: ["کوفی", "Reem Kufi"], rakkas: ["رقاص (نمایشی)", "Rakkas"],
+    ruqaa: ["رقعه", "Aref Ruqaa"], nastaliq: ["نستعلیق", "Noto Nastaliq Urdu"],
+  };
+  const EFFECT = { none: "ساده", gold: "طلایی براق", gradient: "دو رنگ", neon: "نئون درخشان", rainbow: "رنگین‌کمان متحرک", shine: "برق عبوری" };
+  const ANIM = { fade: "محو شدن", zoom: "بزرگ‌نمایی", slide: "از کنار", wipe: "پرده‌ای", bounce: "پرشی" };
+  const BG = { emerald: "زمردی", gold: "مشکی طلایی", purple: "بنفش", crimson: "قرمز", ocean: "آبی", black: "مشکی", custom: "رنگ دلخواه" };
+  const loaded = new Set();
+
+  // فونت فقط وقتی لازم شد دانلود می‌شود
+  function font(key) {
+    if (!FONTS[key] || key === "vazir" || loaded.has(key)) return;
+    loaded.add(key);
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "https://fonts.googleapis.com/css2?family=" + FONTS[key][1].replace(/ /g, "+") + "&display=swap";
+    document.head.appendChild(link);
+  }
+
+  const color = (v, d) => (/^#[0-9a-fA-F]{6}$/.test(v || "") ? v : d);
+
+  function look(item) {
+    const s = item.style || {};
+    font(s.font);
+    const vars = [`--sc-color:${color(s.color, "#f4efe3")}`, `--sc-color2:${color(s.color2, "#d9b878")}`,
+      `--sc-size:${Math.max(16, Math.min(56, Number(s.size) || 26))}px`, `--sc-bg:${color(s.bgcolor, "#0c1d19")}`];
+    if (FONTS[s.font]) vars.push(`--sc-font:'${FONTS[s.font][1]}'`);
+    const cls = `fx-${EFFECT[s.effect] ? s.effect : "none"} an-${ANIM[s.anim] ? s.anim : "fade"} bg-${BG[s.bg] ? s.bg : "emerald"}`;
+    return { cls, style: vars.join(";") };
+  }
+
   function slide(item) {
+    const l = look(item);
     const cta = item.link ? `<button type="button" class="sc-cta" data-go>${h(item.button || "مشاهده")}</button>` : "";
     if (item.kind === "text") {
-      return `<article class="sc-slide sc-text" data-id="${h(item.id)}">
+      return `<article class="sc-slide sc-text ${l.cls}" style="${l.style}" data-id="${h(item.id)}">
         ${item.text && item.title ? `<h3>${h(item.title)}</h3>` : ""}
-        <div class="sc-lines">${lines(item).map((l, i) => `<p class="${i ? "" : "on"}">${h(l)}</p>`).join("")}</div>
+        <div class="sc-lines">${lines(item).map((l, i) => `<p class="${i ? "" : "on"}"><span class="sc-fx">${h(l)}</span></p>`).join("")}</div>
         ${cta}</article>`;
     }
     const media = item.kind === "video"
@@ -33,8 +66,8 @@
          <button type="button" class="sc-sound" aria-label="صدا">🔇</button>`
       : `<img src="${mediaUrl(item.media)}" alt="${h(item.title)}">`;
     const caption = item.title || item.text || cta
-      ? `<div class="sc-caption"><div>${item.title ? `<h3>${h(item.title)}</h3>` : ""}${item.text ? `<small>${h(item.text)}</small>` : ""}</div>${cta}</div>` : "";
-    return `<article class="sc-slide sc-media" data-id="${h(item.id)}">${media}${caption}</article>`;
+      ? `<div class="sc-caption"><div>${item.title ? `<h3><span class="sc-fx">${h(item.title)}</span></h3>` : ""}${item.text ? `<small>${h(item.text)}</small>` : ""}</div>${cta}</div>` : "";
+    return `<article class="sc-slide sc-media ${l.cls}" style="${l.style}" data-id="${h(item.id)}">${media}${caption}</article>`;
   }
 
   function wire(root, items) {
@@ -96,7 +129,10 @@
   function ticker(items) {
     const bar = document.createElement("div");
     bar.className = "sc-ticker";
-    const row = items.map((x) => `<button type="button" data-id="${h(x.id)}">${h(x.title || x.text)}</button>`).join("");
+    const row = items.map((x) => {
+      const l = look(x);
+      return `<button type="button" class="${l.cls}" style="${l.style}" data-id="${h(x.id)}"><span class="sc-fx">${h(x.title || x.text)}</span></button>`;
+    }).join("");
     bar.innerHTML = `<div style="animation-duration:${Math.max(12, items.map((x) => (x.title || x.text).length).reduce((a, b) => a + b, 0) / 4)}s">${row}</div>`;
     bar.querySelectorAll("button").forEach((b) => {
       const item = items.find((x) => x.id === b.dataset.id);
@@ -108,22 +144,26 @@
 
   function closePopup() { const p = document.querySelector(".sc-popup"); if (p) p.remove(); }
 
-  function popup(item) {
-    const key = "sc-popup-" + item.id;
-    const today = new Date().toDateString();
-    try { if (localStorage.getItem(key) === today) return; } catch (e) {}
-    if (seen.has("popup")) return;
-    seen.add("popup");
-    setTimeout(() => {
-      try { localStorage.setItem(key, today); } catch (e) {}
-      const wrap = document.createElement("div");
-      wrap.className = "sc-popup";
-      wrap.innerHTML = `<div class="sc-popup-card"><button type="button" class="sc-close" aria-label="بستن">✕</button>${slide(item)}</div>`;
-      document.body.appendChild(wrap);
-      wrap.querySelector(".sc-close").onclick = closePopup;
-      wrap.onclick = (e) => { if (e.target === wrap) closePopup(); };
-      wire(wrap, [item]);
-    }, document.querySelector(".lux-intro") ? 4200 : 600);
+  let popped = false;  // در هر بار باز شدن مینی‌اپ یک بار
+
+  function showPopup(queue) {
+    const item = queue[0];
+    if (!item) return;
+    closePopup();
+    const wrap = document.createElement("div");
+    wrap.className = "sc-popup";
+    wrap.innerHTML = `<div class="sc-popup-card"><button type="button" class="sc-close" aria-label="بستن">✕</button>${slide(item)}</div>`;
+    document.body.appendChild(wrap);
+    const next = () => { closePopup(); showPopup(queue.slice(1)); };
+    wrap.querySelector(".sc-close").onclick = next;
+    wrap.onclick = (e) => { if (e.target === wrap) next(); };
+    wire(wrap, [item]);
+  }
+
+  function popup(items) {
+    if (popped) return;
+    popped = true;
+    setTimeout(() => showPopup(items), document.querySelector(".lux-intro") ? 4200 : 600);
   }
 
   async function mount() {
@@ -146,10 +186,10 @@
       b.onclick = manage;
       after.after(b);
     }
-    if (by("popup").length) popup(by("popup")[0]);
+    if (by("popup").length) popup(by("popup"));
   }
 
-  const PLACE = { main: "بنر بزرگ صفحه خانه", popup: "پنجره بازشو (روزی یک بار)", ticker: "نوار متن متحرک" };
+  const PLACE = { main: "بنر بزرگ صفحه خانه", popup: "پنجره بازشو (هر بار ورود، برای همه)", ticker: "نوار متن متحرک" };
   const KIND = { video: "ویدیو", image: "عکس یا گیف", text: "متن متحرک" };
   const LINK = { "": "بدون دکمه", store: "فروشگاه", wallet: "کیف پول", test: "تست رایگان", referral: "دعوت دوستان", support: "پشتیبانی", url: "لینک دلخواه" };
   const options = (map) => Object.entries(map).map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
@@ -168,6 +208,18 @@
           <label id="sc-file">فایل (ویدیو تا ۴۰ و عکس تا ۸ مگابایت)<input class="input" type="file" name="media" accept="video/mp4,video/webm,image/*"></label>
           <label>عنوان<input class="input" name="title" maxlength="80"></label>
           <label>متن (در متن متحرک، هر خط یک صحنه است)<textarea class="input" name="text" rows="3" maxlength="600"></textarea></label>
+          <div class="sc-design">
+            <label>فونت<select class="input" name="font">${options(Object.fromEntries(Object.entries(FONTS).map(([k, v]) => [k, v[0]])))}</select></label>
+            <label>افکت نوشته<select class="input" name="effect">${options(EFFECT)}</select></label>
+            <label>حرکت متن<select class="input" name="anim">${options(ANIM)}</select></label>
+            <label>پس‌زمینه<select class="input" name="bg">${options(BG)}</select></label>
+            <label>رنگ نوشته<input type="color" name="color" value="#f4efe3"></label>
+            <label>رنگ دوم<input type="color" name="color2" value="#d9b878"></label>
+            <label id="sc-bgcolor" hidden>رنگ پس‌زمینه<input type="color" name="bgcolor" value="#0c1d19"></label>
+            <label class="wide">اندازه نوشته: <b id="sc-size">۲۶</b><input type="range" name="size" min="16" max="56" value="26"></label>
+          </div>
+          <div class="hint-text">پیش‌نمایش</div>
+          <div id="sc-preview"></div>
           <label>دکمه کجا ببرد؟<select class="input" name="target">${options(LINK)}</select></label>
           <label id="sc-url" hidden>لینک<input class="input" name="url" dir="ltr" placeholder="https://"></label>
           <label>متن دکمه<input class="input" name="button" maxlength="30" placeholder="مشاهده"></label>
@@ -195,12 +247,35 @@
       document.getElementById("sc-file").hidden = tick || form.kind.value === "text";
       document.getElementById("sc-url").hidden = form.target.value !== "url";
     };
-    form.addEventListener("change", sync);
+    const style = () => Object.fromEntries(["font", "effect", "anim", "bg", "color", "color2", "bgcolor", "size"]
+      .map((n) => [n, form.elements[n].value]));
+    let previewTimer = 0;
+    const preview = () => {
+      clearInterval(previewTimer);
+      document.getElementById("sc-size").textContent = fmt(form.size.value);
+      document.getElementById("sc-bgcolor").hidden = form.bg.value !== "custom";
+      const box = document.getElementById("sc-preview");
+      box.innerHTML = slide({ id: "preview", kind: "text", style: style(),
+        title: form.title.value, text: form.text.value || form.title.value || "متن تبلیغ شما\nاینجا دیده می‌شود" });
+      const rows = box.querySelectorAll(".sc-lines p");
+      let i = 0;
+      previewTimer = setInterval(() => {
+        if (!box.isConnected) return clearInterval(previewTimer);
+        rows[i].classList.remove("on");
+        i = (i + 1) % rows.length;
+        setTimeout(() => rows[i] && rows[i].classList.add("on"), rows.length > 1 ? 0 : 700);
+      }, 2600);
+      timers.push(previewTimer);
+    };
+    form.addEventListener("change", () => { sync(); preview(); });
+    form.addEventListener("input", preview);
     sync();
+    preview();
     form.onsubmit = async (e) => {
       e.preventDefault();
       const data = new FormData();
       ["place", "kind", "title", "text", "button", "until"].forEach((n) => data.append(n, form.elements[n].value));
+      data.append("style", JSON.stringify(style()));
       data.append("link", form.target.value === "url" ? form.url.value.trim() : form.target.value);
       const file = form.media.files[0];
       if (file && form.place.value !== "ticker" && form.kind.value !== "text") data.append("media", file);
