@@ -1663,12 +1663,14 @@ async def api_catalog_category_image(cat_id: int, auth=Depends(get_verified_user
 def api_catalog(auth=Depends(get_verified_user)):
     tg_id, db, _ = auth
     categories = db.get_categories(active_only=True)
-    first_pct = first_buy.percent_for(db, tg_id)
+    first_offers = first_buy.offers(db, tg_id, [
+        p["id"] for c in categories for p in db.get_products(c["id"], active_only=True)])
 
     def _first_price(p):
-        if not first_pct:
+        pct = first_offers.get(p["id"], 0)
+        if not pct:
             return {}
-        return {"name": f"{p['name']} 🎁", "price": first_buy.discounted(p["price"], first_pct),
+        return {"name": f"{p['name']} 🎁", "price": first_buy.discounted(p["price"], pct),
                 "original_price": p["price"]}
 
     result = []
@@ -2762,7 +2764,7 @@ def api_tier_quote(product_id: int, quantity: int = 1, auth=Depends(get_verified
     product = db.get_product(product_id)
     if not product or not product["is_active"]:
         raise HTTPException(status_code=404, detail=tr("محصول یافت نشد."))
-    return first_buy.price_info(db, tg_id, product["price"], max(1, quantity))
+    return first_buy.price_info(db, tg_id, product["price"], max(1, quantity), product["id"])
 
 
 @app.post("/api/orders")
@@ -2791,7 +2793,7 @@ async def api_create_order(body: OrderCreate, request: Request, auth=Depends(req
         if quantity > stock:
             raise HTTPException(status_code=400, detail=tr(f"موجودی کافی نیست. فقط {stock} عدد موجود است."))
 
-    tier_info = first_buy.price_info(db, tg_id, product["price"], quantity)
+    tier_info = first_buy.price_info(db, tg_id, product["price"], quantity, product["id"])
     total_price = tier_info["total_after"]
     discount_code_id = None
     discount_amount = 0
