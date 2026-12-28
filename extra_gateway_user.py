@@ -129,7 +129,8 @@ def register_early(router, db, is_main_bot: bool):
 def register(router, db, is_main_bot: bool, order_error, topup_error, notify_admins_of_order):
     """هندلرهای انتخاب روش پرداخت در چهار مسیر خرید، کانفیگ شخصی، تمدید و شارژ کیف پول."""
     if not is_main_bot:
-        return
+        return {}
+    order_handlers = {}
     egp.register_order_notifier(db, notify_admins_of_order)
 
     async def _order_label(order, order_id: int) -> str:
@@ -203,8 +204,10 @@ def register(router, db, is_main_bot: bool, order_error, topup_error, notify_adm
     for gateway_key in registry.GATEWAY_ORDER:
         callback = f"pay_{gateway_key}"
         order_handler = make_order_handler(gateway_key)
+        order_handlers[callback] = order_handler
         for flow_state in (BuyFlow.waiting_receipt, CustomConfigFlow.waiting_receipt, RenewalFlow.waiting_receipt):
             router.callback_query.register(order_handler, F.data == callback, flow_state)
         router.callback_query.register(make_topup_handler(gateway_key), F.data == callback, WalletTopup.waiting_receipt)
+    return order_handlers
 #‍​‌‌​​​‌‌​‌‌​​‌​‌​‌‌​‌‌​​​‌‌​​‌​‌​‌‌​‌‌‌​​‌‌​‌‌‌‌​‌‌‌​​‌​‍
 # 		   		 		  	 	 		 		   		  	 	 		 			  		 				 			  	 

@@ -19,6 +19,7 @@ import re
 import asyncio
 import first_buy
 import invoice
+import payflow
 from price_display import compare_price_for
 import logging
 logger = logging.getLogger("handlers_user")
@@ -451,7 +452,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             return InlineKeyboardMarkup(inline_keyboard=rows)
         return kb.with_home(rows)
 
-    async def _send_card2card_details(target, intro_lines: list, final_price: int, back_cb: str = None):
+    async def _send_card2card_details(target, intro_lines: list, final_price: int, back_cb: str = None, extra_rows=None):
         """بعد از اینکه کاربر از لیست روش‌های پرداخت گزینه‌ی «کارت‌به‌کارت» را انتخاب کرد،
         اطلاعات واریز را نشان می‌دهد و از او می‌خواهد رسید را ارسال کند. target هر شیء‌ای
         است که متد answer async دارد (معمولاً call.message). ظاهر پیام، دکمه‌های کپی
@@ -473,7 +474,8 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
         text = card_payment_ui.build_text(
             cfg, intro_lines, card_number, card_holder, bank_name, int(final_price), auto=False,
         )
-        markup = _card_pay_markup(cfg, card_number, card_holder, int(final_price), back_cb=back_cb, cancellable=True)
+        markup = _card_pay_markup(cfg, card_number, card_holder, int(final_price), extra_rows=extra_rows,
+                                  back_cb=back_cb, cancellable=True)
         rich_html = card_payment_ui.build_rich_html(
             cfg, intro_lines, card_number, card_holder, bank_name, int(final_price), auto=False,
         ) if rich_message.rich_allowed(db, _uid) else None
@@ -1515,7 +1517,9 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             state, tier_info["total_after"], product_id, user_id=message.from_user.id
         )
         text = _product_confirm_text(product, 1, stock, wallet_credit, discount_amount, discount_label, tier_info)
-        await message.answer(text, reply_markup=kb.product_confirm_kb(db, product_id, 1, stock, 10 if tier_info["title"] and not tier_info.get("first_buy") else 0))
+        await message.answer(text, reply_markup=await _confirm_kb(
+            message.from_user.id, product, 1, stock, 10 if tier_info["title"] and not tier_info.get("first_buy") else 0,
+            False, tier_info["total_after"] - discount_amount))
 
     async def _handle_referral_invite_rewards(bot: Bot, referrer_id: int, reward_info: dict):
         """پیام‌ها به دعوت‌کننده می‌رود؛ پس باید به زبان خودِ او رندر شوند، نه زبان
@@ -1741,6 +1745,43 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
         # قیمت خرید محصول (نه تمدید): تخفیف سطح یا تخفیف خرید اول
         return await asyncio.to_thread(first_buy.price_info, db, user_id, unit_price, quantity, product_id)
 
+    async def _payment_kb(user_id: int, amount: int, allowed_methods, free_callback: str = None):
+        return kb.payment_choice_kb(
+            crypto_payment.crypto_payment_available(db),
+            abangateway_payment.abangateway_payment_available(db),
+            custom_gateway_payment.list_enabled_gateways(db),
+            (await asyncio.to_thread(db.get_setting, "card_to_card_enabled", "1")) == "1",
+            card_auto_enabled=(await asyncio.to_thread(db.get_setting, "card_to_card_auto_enabled", "0")) == "1",
+            amount=amount,
+            db=db,
+            allowed_methods=allowed_methods,
+            noapay_enabled=noapay_payment.noapay_payment_available(db),
+            blupal_enabled=blupal_payment.blupal_payment_available(db),
+            extra_gateways=extra_gateway_payment.available_keys(db, full_access_bot),
+            user_id=user_id,
+            free_callback=free_callback,
+        )
+
+    async def _confirm_kb(user_id: int, product, quantity: int, max_qty: int, bulk_step: int,
+                          users_change: bool, payable: int):
+        """کیبورد پیش‌فاکتور: تعداد، روش‌های پرداخت، کد تخفیف و بازگشت."""
+        base = kb.product_confirm_kb(db, product["id"], quantity, max_qty, bulk_step, users_change=users_change)
+        if payable <= 0:
+            return base
+        quantity = max(1, min(quantity, max(max_qty, 1)))
+        allowed = await asyncio.to_thread(db.get_product_payment_methods, product["id"])
+        pay = await _payment_kb(user_id, payable, allowed)
+        wallet_button = None
+        if allowed is None or "wallet" in allowed:
+            balance = (await asyncio.to_thread(db.get_wallet_status, user_id))["balance"]
+            wallet_button = InlineKeyboardButton(
+                text=tr("👛 پرداخت با کیف پول"),
+                callback_data=f"buy_start:{product['id']}:{quantity}:wallet",
+                style="primary" if balance > 0 else None,
+            )
+        rows = payflow.method_rows(pay.inline_keyboard, product["id"], quantity, wallet_button)
+        return InlineKeyboardMarkup(inline_keyboard=payflow.replace_continue(base.inline_keyboard, rows))
+
     async def _users_option(product) -> int:
         return await asyncio.to_thread(ul.selectable_max_users, db, product)
 
@@ -1793,7 +1834,8 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
                 "handlers_user.product.wallet_debt_line", "\n📉 بدهی فعلی کیف پول شما: {amount} تومان\n"
             ).format(amount=f"{-wallet_credit:,}")
         if product["is_auto_provision"] or stock > 0:
-            text += "\n" + db.get_text("handlers_user.invoice.footer", "❗️ برای پرداخت، دکمه‌ی زیر را بزنید.")
+            text += "\n" + (db.get_text("handlers_user.invoice.footer", "❗️ لطفاً روش پرداخت را انتخاب کنید:")
+                            if total_price > discount_amount else "🎉 مبلغی برای پرداخت نمانده؛ دکمه‌ی ادامه را بزنید.")
         return text
 
     async def _apply_pending_discount(state: FSMContext, total_price: int, product_id: int = None, user_id: int = None):
@@ -1898,8 +1940,9 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             state, tier_info["total_after"], product["id"], user_id=call.from_user.id
         )
         text = _product_confirm_text(product, quantity, stock, wallet_credit, discount_amount, discount_label, tier_info, users, included)
-        await _safe_edit(call.message, text, reply_markup=kb.product_confirm_kb(
-            db, product["id"], quantity, stock, 10 if tier_info["title"] and not tier_info.get("first_buy") else 0, users_change=bool(users),
+        await _safe_edit(call.message, text, reply_markup=await _confirm_kb(
+            call.from_user.id, product, quantity, stock, 10 if tier_info["title"] and not tier_info.get("first_buy") else 0,
+            bool(users), tier_info["total_after"] - discount_amount,
         ))
 
     @router.callback_query(F.data.startswith("buy_users_pick:"))
@@ -2016,8 +2059,10 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
         text = "🎟 کد تخفیف اعمال شد!\n\n" + _product_confirm_text(
             product, quantity, stock, wallet_credit, discount_amount, code_row["code"], tier_info, users, included)
 
-        await message.answer(text, reply_markup=kb.product_confirm_kb(
-            db, product_id, quantity, max(stock, quantity), 10 if tier_info["title"] and not tier_info.get("first_buy") else 0, users_change=bool(users),
+        await message.answer(text, reply_markup=await _confirm_kb(
+            message.from_user.id, product, quantity, max(stock, quantity),
+            10 if tier_info["title"] and not tier_info.get("first_buy") else 0,
+            bool(users), total_price - discount_amount,
         ))
 
     async def _report_order_to_group(bot: Bot, order_id: int, caption: str, reply_markup, receipt_file_id: str = None, receipt_type: str = "photo") -> bool:
@@ -2423,7 +2468,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
         )
         await report_router.report(bot, db, "service", text)
 
-    extra_gateway_user.register(
+    _extra_handlers = extra_gateway_user.register(
         router, db, full_access_bot, _order_payment_method_error, _wallet_topup_method_error, _notify_admins_of_order,
     )
 
@@ -2555,8 +2600,15 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
 
     @router.callback_query(F.data.startswith("buy_start:"))
     async def cb_buy_start(call: CallbackQuery, state: FSMContext, bot: Bot):
-        _, product_id, quantity = call.data.split(":")
-        await _buy_start(call, state, bot, int(product_id), int(quantity))
+        parts = call.data.split(":", 3)
+        method = parts[3] if len(parts) > 3 else None
+        if method == "wallet":
+            status = await asyncio.to_thread(db.get_wallet_status, call.from_user.id)
+            if status["spendable"] <= 0:
+                await call.answer(tr("موجودی کیف پول شما کافی نیست. ابتدا آن را شارژ کنید یا روش دیگری انتخاب کنید."), show_alert=True)
+                return
+        await state.update_data(buy_method=method)
+        await _buy_start(call, state, bot, int(parts[1]), int(parts[2]))
 
     async def _fulfill_zero_price_order(call, state: FSMContext, bot: Bot, order_id: int, order, product, product_id: int, quantity: int, covered_text: str = None):
         """تحویل سفارش محصولی که مبلغ قابل پرداختش صفر است (کیف پول/تخفیف/دریافت رایگان مدیر)."""
@@ -2698,8 +2750,9 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
         price_after_code = max(total_price - discount_amount, 0)
         
         # بررسی انتخاب کاربر: استفاده از کیف پول یا نه
-        skip_wallet = data.get("skip_wallet", False)
-        if not skip_wallet and wallet_allowed and price_after_code > 0:
+        method = data.get("buy_method")  # روشی که روی فاکتور انتخاب شده
+        skip_wallet = method != "wallet" if method else data.get("skip_wallet", False)
+        if not method and not skip_wallet and wallet_allowed and price_after_code > 0:
             wallet_status = await asyncio.to_thread(db.get_wallet_status, call.from_user.id)
             balance = wallet_status["balance"]
             if balance > 0:
@@ -2757,7 +2810,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
         await state.update_data(
             discount_code_id=None, discount_amount=0, discount_product_id=None,
             pending_discount_code_id=None, pending_discount_code_label=None,
-            buy_users_pid=None, buy_users=None,
+            buy_users_pid=None, buy_users=None, buy_method=None,
         )
 
         # نکته‌ی مهم: از این‌جا به بعد کیف پول کاربر (در صورت استفاده) از قبل کسر
@@ -2809,26 +2862,27 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             )
             if after_buy_text:
                 text += "\n\n" + invoice.md_to_html(after_buy_text)
-            text += "\n\n❗️ لطفاً یکی از روش‌های پرداخت زیر را انتخاب کنید:"
+            await state.update_data(pay_text=text)
+            free_callback = "adm_free_order" if can_free else None
+
+            handler = _pay_handlers().get(method) if method and method != "wallet" else None
+            if method and method.startswith("pay_customgw:"):
+                handler = cb_pay_customgw_order
+            if handler:
+                await _safe_edit(call.message, text, parse_mode="HTML",
+                                 reply_markup=_change_method_kb(free_callback))
+                proxy = _MessageCall(call.from_user, call.message)
+                proxy.data, proxy.answer = method, call.answer
+                if method in _extra_handlers:
+                    await handler(proxy, state, bot)
+                else:
+                    await handler(proxy, state)
+                return
 
             await _safe_edit(
                 call.message,
-                text, parse_mode="HTML",
-                reply_markup=kb.payment_choice_kb(
-                    crypto_payment.crypto_payment_available(db),
-                    abangateway_payment.abangateway_payment_available(db),
-                    custom_gateway_payment.list_enabled_gateways(db),
-                    (await asyncio.to_thread(db.get_setting, "card_to_card_enabled", "1")) == "1",
-                    card_auto_enabled=(await asyncio.to_thread(db.get_setting, "card_to_card_auto_enabled", "0")) == "1",
-                    amount=remaining_amount,
-                    db=db,
-                    allowed_methods=allowed_methods,
-                    noapay_enabled=noapay_payment.noapay_payment_available(db),
-                    blupal_enabled=blupal_payment.blupal_payment_available(db),
-                    extra_gateways=extra_gateway_payment.available_keys(db, full_access_bot),
-                    user_id=order["user_id"],
-                    free_callback="adm_free_order" if can_free else None,
-                ),
+                text + "\n\n❗️ لطفاً روش پرداخت را انتخاب کنید:", parse_mode="HTML",
+                reply_markup=await _payment_kb(order["user_id"], remaining_amount, allowed_methods, free_callback),
             )
             await call.answer()
         except Exception:
@@ -2985,6 +3039,45 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             await state.clear()
             await call.message.answer(tr("⛔️ خطای غیرمنتظره‌ای در ساخت اشتراک رخ داد. دوباره تلاش کنید."))
 
+    def _change_method_kb(free_callback: str = None) -> InlineKeyboardMarkup:
+        rows = [[InlineKeyboardButton(text=tr("🔄 تغییر روش پرداخت"), callback_data="pay_change")]]
+        if free_callback:
+            rows.append([InlineKeyboardButton(text=tr("🎁 دریافت رایگان (مدیر)"), callback_data=free_callback)])
+        rows.append([InlineKeyboardButton(text=tr("❌ انصراف"), callback_data="cancel_flow")])
+        return InlineKeyboardMarkup(inline_keyboard=rows)
+
+    def _pay_handlers() -> dict:
+        return {
+            "pay_card2card": cb_pay_card2card_order, "pay_card_auto": cb_pay_card_auto_order,
+            "pay_crypto": cb_pay_crypto_order, "pay_abangateway": cb_pay_abangateway_order,
+            "pay_blupal": cb_pay_blupal_order, "pay_noapay": cb_pay_noapay_order, **_extra_handlers,
+        }
+
+    @router.callback_query(F.data == "pay_change", BuyFlow.waiting_receipt)
+    async def cb_pay_change(call: CallbackQuery, state: FSMContext):
+        data = await state.get_data()
+        order_id = data.get("order_id")
+        order = (await asyncio.to_thread(db.get_order, order_id)) if order_id else None
+        if not order or order["status"] != "pending" or not data.get("pay_text"):
+            await call.answer(db.get_text("handlers_user.order.not_found", "سفارش معتبر یافت نشد."), show_alert=True)
+            return
+        allowed = await asyncio.to_thread(db.get_product_payment_methods, order["product_id"])
+        free = "adm_free_order" if data.get("free_order_id") == order_id else None
+        await _safe_edit(
+            call.message, data["pay_text"] + "\n\n❗️ لطفاً روش پرداخت را انتخاب کنید:", parse_mode="HTML",
+            reply_markup=await _payment_kb(order["user_id"], order["final_price"], allowed, free),
+        )
+        await call.answer()
+
+    @router.callback_query(F.data == "receipt_go", BuyFlow.waiting_receipt)
+    async def cb_receipt_go(call: CallbackQuery):
+        await call.answer()
+        await call.message.answer(
+            db.get_text("handlers_user.payment.send_receipt",
+                        "📸 حالا عکس یا فایل رسید پرداخت را همین‌جا بفرستید."),
+            reply_markup=kb.cancel_kb(),
+        )
+
     @router.callback_query(F.data == "pay_card2card", BuyFlow.waiting_receipt)
     async def cb_pay_card2card_order(call: CallbackQuery, state: FSMContext):
         if (await asyncio.to_thread(db.get_setting, "card_to_card_enabled", "1")) != "1":
@@ -3008,7 +3101,9 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             intro_lines.append(f"🎟 تخفیف کد: {order['discount_amount']:,} تومان")
         if order["wallet_used"]:
             intro_lines.append(f"👛 استفاده از کیف پول: {order['wallet_used']:,} تومان")
-        await _send_card2card_details(call.message, intro_lines, order["final_price"])
+        label = await asyncio.to_thread(db.get_setting, "btn_buy_continue_text", "✅ ادامه و ارسال رسید")
+        await _send_card2card_details(call.message, intro_lines, order["final_price"], extra_rows=[[
+            InlineKeyboardButton(text=tr(label), callback_data="receipt_go", style="success")]])
 
     @router.callback_query(F.data == "pay_card_auto", BuyFlow.waiting_receipt)
     async def cb_pay_card_auto_order(call: CallbackQuery, state: FSMContext):
@@ -9635,9 +9730,10 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
         stock = await asyncio.to_thread(db.count_available_configs, product_id)
         wallet_credit = await asyncio.to_thread(db.get_wallet_credit, user_id)
         if product["is_auto_provision"] or stock > 0:
+            tier_info = await _purchase_info(user_id, product["price"], 1, product["id"])
             await message.answer(
-                _product_confirm_text(product, 1, stock, wallet_credit),
-                reply_markup=kb.product_confirm_kb(db, product_id, 1, max(stock, 1)),
+                _product_confirm_text(product, 1, stock, wallet_credit, tier_info=tier_info),
+                reply_markup=await _confirm_kb(user_id, product, 1, max(stock, 1), 0, False, tier_info["total_after"]),
             )
         else:
             await message.answer(db.get_text('handlers_user.auto_46d880df', '⛔️ موجودی این محصول در حال حاضر تمام شده.'))
@@ -9904,9 +10000,11 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
                 stock = await asyncio.to_thread(db.count_available_configs, product_id)
                 wallet_credit = await asyncio.to_thread(db.get_wallet_credit, user.id)
                 if product["is_auto_provision"] or stock > 0:
-                    text = _product_confirm_text(product, 1, stock, wallet_credit)
+                    tier_info = await _purchase_info(user.id, product["price"], 1, product["id"])
+                    text = _product_confirm_text(product, 1, stock, wallet_credit, tier_info=tier_info)
                     await message.answer(
-                        text, reply_markup=kb.product_confirm_kb(db, product_id, 1, max(stock, 1))
+                        text, reply_markup=await _confirm_kb(
+                            user.id, product, 1, max(stock, 1), 0, False, tier_info["total_after"])
                     )
                 else:
                     await message.answer(db.get_text('handlers_user.auto_46d880df', '⛔️ موجودی این محصول در حال حاضر تمام شده.'))
@@ -9993,8 +10091,9 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             )
             await message.answer(
                 text,
-                reply_markup=kb.product_confirm_kb(
-                    db, product_id, quantity, max(stock_display, quantity), 10 if tier_info["title"] and not tier_info.get("first_buy") else 0
+                reply_markup=await _confirm_kb(
+                    user_id, product, quantity, max(stock_display, quantity),
+                    10 if tier_info["title"] and not tier_info.get("first_buy") else 0, False, tier_info["total_after"],
                 ),
             )
             return
