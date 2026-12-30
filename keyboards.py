@@ -797,6 +797,12 @@ def service_detail_kb(db, cb_id: str, kind: str, deletable: bool, show_links: bo
             add("svc_qr", "⬜ کیوآر کانفیگ", f"svc_qr:{cb_id}")
         if show_links and on("svc_show_links"):
             add("svc_links", "📋 کانفیگ‌های تکی", f"mo_links:{cb_id}")
+    if kind == "custom" and on("svc_show_diag"):
+        key = "svc_diag"
+        button = _ubtn(db, key, "🔴 متصل نمی‌شم", f"svc_diag:{cb_id}")
+        if not db.get_setting(f"ubtn_{key}_style", ""):
+            button = button.model_copy(update={"style": "danger"})
+        entries.append((key, "🔴 متصل نمی‌شم", button))
     if deletable and on("svc_show_delete"):
         add("svc_delete", "🗑 حذف کامل این سرویس", f"mo_del:{cb_id}")
     rows = _layout_group_rows(db, "svc_detail", entries, default_rows=USER_SCREENS["svc_detail"]["default_rows"])
@@ -2313,6 +2319,7 @@ USER_SCREENS = {
             ("svc_update", "♻️ بروزرسانی کانفیگ", "svc_show_update_config", False),
             ("svc_qr", "⬜ کیوآر کانفیگ", "svc_show_qr", False),
             ("svc_links", "📋 کانفیگ‌های تکی", "svc_show_links", False),
+            ("svc_diag", "🔴 متصل نمی‌شم", "svc_show_diag", False),
             ("svc_delete", "🗑 حذف کامل این سرویس", "svc_show_delete", False),
         ],
         "default_rows": [
@@ -2320,7 +2327,7 @@ USER_SCREENS = {
             ["svc_renew_full"], ["svc_renew_volume", "svc_renew_time"], ["svc_add_users"], ["svc_cut"],
             ["svc_toggle", "svc_rename"], ["svc_autorenew"], ["svc_transfer", "svc_location"],
             ["svc_history", "svc_disruption"], ["svc_rating"], ["svc_inquiry"], ["svc_update", "svc_qr"],
-            ["svc_links"], ["svc_delete"],
+            ["svc_links"], ["svc_diag"], ["svc_delete"],
         ],
     },
     "wallet_menu": {

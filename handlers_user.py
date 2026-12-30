@@ -18,6 +18,7 @@ import widgets
 import re
 import asyncio
 import first_buy
+import diagnose
 import invoice
 import payflow
 from price_display import compare_price_for
@@ -10469,6 +10470,87 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             except Exception:
                 logging.getLogger("handlers_user").exception("اعلان اختلال #%s به ادمین %s ناموفق بود", ticket_id, admin_id)
         await call.answer(db.get_text('handlers_user.auto_82dd141f', 'گزارش ثبت شد'))
+
+    # ---------- عیب‌یابی اتصال («متصل نمی‌شم») ----------
+    _diag_reports = {}  # (کاربر، سرویس) -> زمان آخرین گزارش به پشتیبانی
+
+    async def _diagnose(cc) -> tuple:
+        server = (await asyncio.to_thread(db.get_panel_server, cc["panel_server_id"])) if cc["panel_server_id"] else None
+        facts = await diagnose.collect(
+            server, (cc["enabled"] if "enabled" in cc.keys() else 1) == 1, cc["username"],
+            cc["subscription_url"] or "", get_provider, fetch_sub_info)
+        return diagnose.report(cc["display_name"] or cc["username"], facts)
+
+    @router.callback_query(F.data.startswith("svc_diag:"))
+    async def cb_service_diag(call: CallbackQuery):
+        cb_id = call.data.split(":", 1)[1]
+        item = _find_my_orders_item(call.from_user.id, cb_id)
+        if not item or item["kind"] != "custom" or (await asyncio.to_thread(db.get_setting, "svc_show_diag", "1")) != "1":
+            await call.answer(db.get_text('handlers_user.auto_d52e4662', 'سرویس یافت نشد.'), show_alert=True)
+            return
+        cc = item["custom"]
+        await call.answer()
+        await _safe_edit(call.message, tr("🩺 در حال بررسی سرویس و سرور… چند ثانیه صبر کن."))
+        text, code, _summary = await _diagnose(cc)
+
+        rows = []
+        if code in ("expired", "full") and not _is_test_item(item) and not db.custom_config_renew_blocked(cc) \
+                and db.get_setting("svc_show_renew_full", "1") == "1":
+            rows.append([InlineKeyboardButton(text=tr("🛠 تمدید سرویس"), callback_data=f"svc_renew:full:{cb_id}", style="success")])
+        if await asyncio.to_thread(db.get_tutorials_for_target, tutorial_hub.GENERAL):
+            rows.append([InlineKeyboardButton(text=tr("📚 راهنمای اتصال"), callback_data="svc_tutorial", style="primary")])
+        rows.append([InlineKeyboardButton(text=tr("🔄 بررسی دوباره"), callback_data=f"svc_diag:{cb_id}")])
+        rows.append([InlineKeyboardButton(text=tr("🆘 هنوز وصل نمی‌شم - گزارش به پشتیبانی"),
+                                          callback_data=f"svc_sos:{cb_id}", style="danger")])
+        rows.append([InlineKeyboardButton(text=tr("⬅️ بازگشت به سرویس"), callback_data=f"mo_v:{cb_id}")])
+        await _safe_edit(call.message, text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
+    @router.callback_query(F.data.startswith("svc_sos:"))
+    async def cb_service_sos(call: CallbackQuery, bot: Bot):
+        cb_id = call.data.split(":", 1)[1]
+        item = _find_my_orders_item(call.from_user.id, cb_id)
+        if not item or item["kind"] != "custom":
+            await call.answer(db.get_text('handlers_user.auto_d52e4662', 'سرویس یافت نشد.'), show_alert=True)
+            return
+        cc = item["custom"]
+        key = (call.from_user.id, cc["id"])
+        now = asyncio.get_running_loop().time()
+        if now - _diag_reports.get(key, -10 ** 9) < 1800:
+            await call.answer(tr("گزارشت قبلاً ثبت شده؛ پشتیبانی در حال بررسی است."), show_alert=True)
+            return
+        _diag_reports[key] = now
+        await call.answer(tr("در حال ثبت گزارش…"))
+        try:
+            _text, _code, summary = await _diagnose(cc)
+            deps = await asyncio.to_thread(db.list_ticket_departments, True)
+            dep = next((d for d in deps if d["name"] == "فنی"), deps[0] if deps else None)
+            name = cc["display_name"] or cc["username"]
+            subject = f"متصل نمی‌شود: سرویس «{name}»"
+            ticket_text = (f"کاربر اعلام کرده وصل نمی‌شود.\n\nنام کاربری پنل: {cc['username']}\n"
+                           f"شناسه سرویس: {cc['id']}\nپنل: {cc['panel_server_id'] or '-'}\n\n{summary}")
+            ticket_id = await asyncio.to_thread(
+                db.create_ticket, call.from_user.id, subject, ticket_text, dep["id"] if dep else None,
+                ref_kind="custom", ref_id=cc["id"], ref_label=str(name)[:120],
+            )
+        except Exception:
+            _diag_reports.pop(key, None)
+            logging.getLogger("handlers_user").exception("ثبت گزارش اتصال ناموفق بود")
+            await call.message.answer(tr("⚠️ ثبت گزارش ناموفق بود؛ لطفاً از «ارتباط با پشتیبانی» پیام بده."))
+            return
+        await call.message.answer(tr(f"✅ گزارش همراه با نتیجه‌ی بررسی ثبت شد. شماره تیکت: #{ticket_id}"))
+        grp_ok = await report_router.notify_ticket(bot, db, ticket_id, report_router.format_event(
+            "کاربر وصل نمی‌شود", [
+                ("تیکت", report_router.code(f"#{ticket_id}")),
+                ("کاربر", report_router.user_link(call.from_user.id, call.from_user.first_name or "", call.from_user.username or "")),
+                ("سرویس", name),
+                ("بررسی", summary),
+            ], icon="🆘", note="↩️ برای پاسخ، از دکمه‌ی «پاسخ به تیکت» یا ریپلای روی همین پیام استفاده کنید."))
+        for admin_id in ([] if grp_ok else await asyncio.to_thread(db.list_ticket_admin_ids_for_department, dep["id"] if dep else None)):
+            try:
+                await bot.send_message(admin_id, tr(f"🆘 تیکت #{ticket_id}\n👤 {call.from_user.id}\n📌 {subject}\n\n{ticket_text}"),
+                                       reply_markup=kb.ticket_admin_notify_kb(ticket_id), parse_mode=None)
+            except Exception:
+                logging.getLogger("handlers_user").exception("اعلان تیکت #%s به ادمین %s ناموفق بود", ticket_id, admin_id)
 
     @router.callback_query(F.data.startswith("svc_rate:"))
     async def cb_service_rate(call: CallbackQuery):
