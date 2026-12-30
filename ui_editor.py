@@ -16,6 +16,7 @@ import inbound_picker
 import slash_menu
 import step_back
 import stickers
+from i18n import tr
 import ui_overrides as ui
 
 log = logging.getLogger("ui_editor")
@@ -44,6 +45,37 @@ class _State:
         return ui.screen_id(self.snaps[sid], sid not in self.reply_sids)
 
 
+# دکمه‌های منوی اصلی: تنظیم -> متن پیش‌فرض
+MENU_DEFAULTS = {
+    "btn_buy": "🛒 خرید کانفیگ", "btn_test": "🧪 کانفیگ تست رایگان", "btn_my_orders": "🧾 حساب کاربری من",
+    "btn_referral": "🤝 زیرمجموعه‌گیری من", "btn_wheel": "🎡 گردونه شانس", "btn_tutorial": "📚 آموزش",
+    "btn_contact": "📞 ارتباط با پشتیبانی", "btn_admin_panel": "⚙️ پنل مدیریت",
+    "btn_reseller_panel": "🧑‍💼 پنل نمایندگی", "btn_reseller_tiers": "🤝 نمایندگی",
+    "btn_reseller_request": "🏪 درخواست نمایندگی سطح ۲",
+    "btn_commission_reseller_request": "💼 درخواست نمایندگی کمیسیونی", "miniapp_button_text": "✨ مینی‌اپ فروشگاه",
+}
+
+
+def menu_aliases(db) -> dict:
+    """متن پیش‌فرض و فعلی (و ترجمه‌شده‌ی) هر دکمه‌ی منو -> کلید ثابت آن."""
+    settings = db.get_all_settings()
+    aliases = {}
+    for key, default in MENU_DEFAULTS.items():
+        current = (settings.get(key) or default).strip()
+        for text in (default, current, settings.get(key) or default):
+            aliases[text] = aliases[tr(text)] = "menu." + key
+    return aliases
+
+
+def _refresh_menu(db) -> None:
+    try:
+        aliases = menu_aliases(db)
+        ui.set_aliases(aliases)
+        ui.migrate_menu_rules(db, aliases)
+    except Exception:
+        log.exception("menu alias refresh failed")
+
+
 class OverrideMiddleware(BaseRequestMiddleware):
     def __init__(self, state):
         self.s = state
@@ -63,6 +95,7 @@ class OverrideMiddleware(BaseRequestMiddleware):
             field, inline = "keyboard", False
         else:
             return method
+        _refresh_menu(self.s.db)
         rows = [[b.model_dump(exclude_none=True) for b in row] for row in getattr(markup, field)]
         if any(b.get("callback_data", "").startswith(("uie:", "uic:")) for row in rows for b in row):
             return method
@@ -135,6 +168,7 @@ def create_router(state) -> Router:
     # دکمه‌های پیام تحویل (سبک «دکمه‌ای») برای همه‌ی مشتری‌ها
     @router.callback_query(F.data.startswith(("dlv:", "dlvt:")))
     async def delivery_buttons(call: CallbackQuery):
+        _refresh_menu(s.db)
         if not call.data.endswith(":qr"):
             await call.answer()
             return
@@ -151,6 +185,7 @@ def create_router(state) -> Router:
 
     @router.message(Command("ui"), is_owner)
     async def toggle(message: Message):
+        _refresh_menu(s.db)
         s.editing, s.pending = not s.editing, None
         await message.answer(
             "حالت ویرایش روشن شد. حالا /start بزنید و زیر هر صفحه دکمه ✏️ را ببینید."
@@ -158,6 +193,7 @@ def create_router(state) -> Router:
 
     @router.message(Command("uimenu"), is_owner)
     async def bottom_menu(message: Message):
+        _refresh_menu(s.db)
         if not s.reply_rows:
             await message.answer("اول /start بزنید تا منوی پایین صفحه نمایش داده شود، بعد /uimenu.")
             return
@@ -176,6 +212,7 @@ def create_router(state) -> Router:
     # A button added to the bottom menu answers with the matching inline button.
     @router.message(bottom_extra)
     async def open_extra(message: Message, extra: dict):
+        _refresh_menu(s.db)
         await message.answer(html.escape(extra["text"]), reply_markup=InlineKeyboardMarkup.model_validate(
             {"inline_keyboard": [[ui.extra_button(extra)]]}))
 
@@ -189,11 +226,13 @@ def create_router(state) -> Router:
 
     @router.message(Command("uicommands"), is_owner)
     async def choose_commands(message: Message):
+        _refresh_menu(s.db)
         await message.answer("منوی «/» کاربران («شروع» همیشه هست). برای روشن/خاموش کردن بزنید:",
                              reply_markup=commands_kb())
 
     @router.callback_query(F.data.startswith("uic:"), is_owner)
     async def toggle_command(call: CallbackQuery):
+        _refresh_menu(s.db)
         slash_menu.toggle(s.db, call.data.split(":", 1)[1])
         bot_commands.schedule_sync(call.bot, s.db, s.is_main_bot)
         await call.message.edit_reply_markup(reply_markup=commands_kb())
@@ -201,16 +240,19 @@ def create_router(state) -> Router:
 
     @router.callback_query(F.data.startswith("ptb:"))
     async def table_header(call: CallbackQuery):
+        _refresh_menu(s.db)
         await call.answer()
 
     @router.message(Command("table"), is_owner)
     async def table_mode(message: Message):
+        _refresh_menu(s.db)
         on = s.db.get_setting("buy_product_layout", "classic") != "table"
         s.db.set_setting("buy_product_layout", "table" if on else "classic")
         await message.answer("چیدمان جدولی محصولات روشن شد ✅" if on else "چیدمان محصولات به حالت ساده برگشت.")
 
     @router.message(Command("uireset"), is_owner)
     async def reset_all(message: Message):
+        _refresh_menu(s.db)
         with s.db._get_conn() as c:
             c.execute("DELETE FROM ui_rules")
             c.execute("DELETE FROM ui_extra")
@@ -221,6 +263,7 @@ def create_router(state) -> Router:
     @router.message(lambda m: s.pending and is_owner(m) and m.chat.type == "private"
                     and m.text and not m.text.startswith("/"))
     async def receive_text(message: Message):
+        _refresh_menu(s.db)
         kind, arg = s.pending
         text = message.text.strip()
         if kind == "name":
@@ -244,6 +287,7 @@ def create_router(state) -> Router:
 
     @router.callback_query(lambda c: c.data and c.data.startswith("uie:"), is_owner)
     async def edit(call: CallbackQuery):
+        _refresh_menu(s.db)
         _, action, sid, *rest = call.data.split(":")
         if sid not in s.snaps:
             await call.answer("این منو قدیمی است؛ صفحه را دوباره باز کنید.", show_alert=True)

@@ -5,6 +5,15 @@ import re
 
 STYLES = ("primary", "success", "danger")
 
+# متن فعلی دکمه‌ی منوی اصلی -> کلید ثابت آن؛ تا تغییر متن از پنل مدیریت تنظیم‌ها را گم نکند
+ALIASES = {}
+REPLY_MENU, INLINE_MENU = "reply:menu", "menu"
+
+
+def set_aliases(aliases: dict) -> None:
+    ALIASES.clear()
+    ALIASES.update(aliases)
+
 
 def raw_key(btn: dict) -> str:
     if btn.get("callback_data"):
@@ -13,7 +22,8 @@ def raw_key(btn: dict) -> str:
         return "url:" + btn["url"].split("?")[0]
     if btn.get("web_app"):
         return "web:" + btn["web_app"].get("url", "").split("?")[0]
-    return "txt:" + btn.get("text", "")
+    text = btn.get("text", "")
+    return "txt:" + ALIASES.get(text, text)
 
 
 def pattern_key(key: str) -> str:
@@ -103,6 +113,11 @@ def find_rule(rules: dict, screen: str, key: str) -> dict:
 
 
 def screen_id(rows: list, inline: bool = True) -> str:
+    # صفحه‌ی منوی اصلی با هر متن و ترتیبی همان صفحه است
+    if inline and any(b.get("callback_data", "").startswith("mm:") for row in rows for b in row):
+        return INLINE_MENU
+    if not inline and any(b.get("text", "") in ALIASES for row in rows for b in row):
+        return REPLY_MENU
     if inline and any(b.get("callback_data", "").startswith("ptb:") for row in rows for b in row):
         return "products"
     if inline:
@@ -124,6 +139,62 @@ def extra_button(e: dict, inline: bool = True) -> dict:
     if e["style"] in STYLES:
         b["style"] = e["style"]
     return b
+
+
+def _old_menu_screen(screen: str) -> str:
+    if screen.startswith("reply:txt:"):
+        return REPLY_MENU
+    if screen.startswith("cb:mm:"):
+        return INLINE_MENU
+    return ""
+
+
+def migrate_menu_rules(db, aliases: dict) -> None:
+    """تنظیم‌هایی را که با متن قدیمی دکمه‌ها ذخیره شده بودند به کلید ثابت می‌برد (بی‌خطر در تکرار)."""
+    with db._get_conn() as c:
+        rules = c.execute("SELECT key, style, label, hidden FROM ui_rules WHERE key LIKE 'reply:txt:%' "
+                          "OR key LIKE 'cb:mm:%|%' ORDER BY rowid").fetchall()
+        layouts = c.execute("SELECT screen, ord, cols FROM ui_layout WHERE screen LIKE 'reply:txt:%' "
+                            "OR screen LIKE 'cb:mm:%'").fetchall()
+        aliases = dict(aliases)
+        parsed = []
+        for key, style, label, hidden in rules:
+            screen, sep, button = key.partition("|txt:")
+            if sep:
+                button = "txt:" + button
+            else:
+                screen, _, button = key.partition("|")
+            if _old_menu_screen(screen):
+                parsed.append((key, _old_menu_screen(screen), button, style, label, hidden))
+        # دکمه‌ای که متنش قبلاً عوض شده: اگر فقط یک متن ناشناس و یک دکمه‌ی بی‌تنظیم مانده، همان است
+        texts = [p[2][4:] for p in parsed if p[1] == REPLY_MENU and p[2].startswith("txt:")]
+        unknown = {t for t in texts if t not in aliases and not t.startswith("menu.")}
+        unused = set(aliases.values()) - {aliases[t] for t in texts if t in aliases}
+        unused_shown = [k for k in unused if k in ("menu.btn_buy", "menu.btn_test", "menu.btn_my_orders",
+                                                  "menu.btn_referral", "menu.btn_contact")]
+        if len(unknown) == 1 and len(unused_shown) == 1:
+            aliases[unknown.pop()] = unused_shown[0]
+
+        def stable(button: str) -> str:
+            return "txt:" + aliases.get(button[4:], button[4:]) if button.startswith("txt:") else button
+
+        for old, screen, button, style, label, hidden in parsed:
+            button = stable(button)
+            if screen == REPLY_MENU and not button.startswith("txt:menu."):
+                continue  # متن ناشناس می‌ماند؛ چیزی پاک نمی‌شود
+            new = f"{screen}|{button}"
+            c.execute("INSERT OR IGNORE INTO ui_rules (key) VALUES (?)", (new,))
+            c.execute("UPDATE ui_rules SET style=COALESCE(?, style), label=COALESCE(?, label), "
+                      "hidden=COALESCE(?, hidden) WHERE key=?", (style, label, hidden, new))
+            c.execute("DELETE FROM ui_rules WHERE key=?", (old,))
+        for old, ord_json, cols in layouts:
+            screen = _old_menu_screen(old)
+            order = [stable(k) for k in json.loads(ord_json or "[]")]
+            c.execute("INSERT OR IGNORE INTO ui_layout (screen, ord, cols) VALUES (?, ?, ?)",
+                      (screen, json.dumps(order, ensure_ascii=False), cols))
+            c.execute("DELETE FROM ui_layout WHERE screen=?", (old,))
+        c.execute("UPDATE ui_extra SET screen=? WHERE screen LIKE 'reply:txt:%'", (REPLY_MENU,))
+        c.execute("UPDATE ui_extra SET screen=? WHERE screen LIKE 'cb:mm:%'", (INLINE_MENU,))
 
 
 def apply(rows: list, rules: dict, extra: list, inline: bool = True, layout: dict = None) -> list:
