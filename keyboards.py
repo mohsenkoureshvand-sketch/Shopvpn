@@ -674,7 +674,8 @@ def my_orders_menu_kb(items, db=None) -> InlineKeyboardMarkup:
         label = str(it["label"])
         if icon and not label.startswith(("🟢", "🔴")):
             label = f"{icon} {label}"
-        rows.append([InlineKeyboardButton(text=label, callback_data=f"mo_v:{it['cb_id']}")])
+        style = "success" if label.startswith("🟢") else "danger" if label.startswith("🔴") else None
+        rows.append([InlineKeyboardButton(text=label, callback_data=f"mo_v:{it['cb_id']}", style=style)])
     rows.append([InlineKeyboardButton(text=tr("⬅️ حساب کاربری"), callback_data="acct:hub")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 

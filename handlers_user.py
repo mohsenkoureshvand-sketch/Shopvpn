@@ -14,6 +14,7 @@ import html
 import time
 import random
 import account_naming
+import end_watch
 import widgets
 import re
 import asyncio
@@ -2925,7 +2926,18 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             await state.clear()
             await call.answer(db.get_text("handlers_user.flow.step_expired", "این مرحله منقضی شده؛ دوباره از منو اقدام کنید."), show_alert=True)
             return
-        await _buy_start(call, state, bot, int(product_id), int(data.get("buy_name_quantity") or 1), config_name="")
+        quantity = int(data.get("buy_name_quantity") or 1)
+        product = await asyncio.to_thread(db.get_product, int(product_id))
+        server = (await asyncio.to_thread(db.get_panel_server, product["provision_server_id"])) if product and product["provision_server_id"] else None
+        prefix = "" if account_naming.is_active(server) else await asyncio.to_thread(db.get_custom_config_prefix)
+        for attempt in range(10):
+            name = account_naming.friendly_name(call.from_user.id, attempt)
+            base = f"{prefix}-{name}" if prefix else name
+            planned = [base] if account_naming.is_active(server) else planned_usernames(base, quantity)
+            taken = [await asyncio.to_thread(db.is_custom_username_taken, x) for x in planned]
+            if not any(taken):
+                break
+        await _buy_start(call, state, bot, int(product_id), quantity, config_name=base)
 
     @router.message(BuyFlow.waiting_config_name)
     async def buy_receive_config_name(message: Message, state: FSMContext, bot: Bot):
@@ -3559,7 +3571,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             return
         prefix = (await asyncio.to_thread(db.get_custom_config_prefix))
         for _ in range(10):
-            suffix = "u" + "".join(random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=8))
+            suffix = account_naming.friendly_name(call.from_user.id, _)
             candidate = f"{prefix}-{suffix}" if prefix else suffix
             if not (await asyncio.to_thread(db.is_custom_username_taken, candidate)):
                 break
@@ -4518,7 +4530,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
     async def cb_reseller_fixed_random_username(call: CallbackQuery, state: FSMContext):
         prefix = await asyncio.to_thread(db.get_custom_config_prefix)
         for _ in range(10):
-            suffix = "r" + "".join(random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=8))
+            suffix = account_naming.friendly_name(call.from_user.id, _)
             candidate = f"{prefix}-{suffix}" if prefix else suffix
             if not (await asyncio.to_thread(db.is_custom_username_taken, candidate)):
                 break
@@ -4629,7 +4641,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
     async def cb_reseller_random_username(call: CallbackQuery, state: FSMContext):
         prefix = (await asyncio.to_thread(db.get_custom_config_prefix))
         for _ in range(10):
-            suffix = "r" + "".join(random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=8))
+            suffix = account_naming.friendly_name(call.from_user.id, _)
             candidate = f"{prefix}-{suffix}" if prefix else suffix
             if not (await asyncio.to_thread(db.is_custom_username_taken, candidate)):
                 break
@@ -5079,7 +5091,10 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
             })
 
         payg_ids = _payg_config_ids(user_tg_id)
+        ended = end_watch.ended_ids(db)
         for cc in db.get_custom_configs_for_user(user_tg_id):
+            if cc["status"] == "deleted":
+                continue
             label_name = cc["display_name"] or cc["username"]
             is_payg = int(cc["id"]) in payg_ids
             if is_payg:
@@ -5091,6 +5106,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
                 _pl = (cc["product_label"] if "product_label" in cc.keys() else None)
                 label = (f"🛠 {_pl} · «{label_name}»" if _pl else f"🛠 «{label_name}»") + f" ({cc['volume_gb']} گیگ / {cc['duration_days']} روز)"
             items.append({"cb_id": f"x{cc['id']}", "kind": "custom", "label": label, "custom": cc,
+                          "status": "active" if end_watch.is_active(cc, ended) else "expired",
                           "payg": is_payg, "_ts": cc["created_at"] or ""})
 
         # حساب‌های مستقیم نود (SSH/OpenVPN/WireGuard) در «سرویس‌های من»
@@ -5422,6 +5438,7 @@ def create_user_router(db, is_main_bot: bool = True, bot_manager=None) -> Router
                 await target.answer(text, reply_markup=empty_kb)
             return
         text = "📦 سفارش‌ها و کانفیگ‌های شما\n\nیکی از موارد زیر را برای مشاهده‌ی جزئیات انتخاب کنید:"
+        text += "\n\n" + end_watch.legend(db)
         markup = kb.my_orders_menu_kb(items, db)
         if edit:
             await _safe_edit(target, text, reply_markup=markup)

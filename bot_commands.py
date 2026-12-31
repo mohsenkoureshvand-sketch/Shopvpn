@@ -48,6 +48,7 @@ ADMIN_COMMANDS = (
     ("slim", "دکمه‌های باریک داخل پیام", "Slim in-message buttons", LEVEL_SENIOR, False, True, "فقط مالک"),
     ("table", "جدول محصولات", "Product table", LEVEL_SENIOR, False, True, "فقط مالک"),
     ("text", "تغییر متن بخش‌ها", "Change section text", LEVEL_SENIOR, False, True, "فقط مالک"),
+    ("endtext", "متن پایان اشتراک و مهلت حذف", "Subscription end message", LEVEL_SENIOR, False, True, "فقط مالک"),
     ("edit", "ویرایش کامل متن صفحه‌ها", "Edit screen texts", LEVEL_SENIOR, False, True, "فقط مالک"),
     ("texts", "فهرست متن‌ها", "List texts", LEVEL_SENIOR, False, True, "فقط مالک"),
     ("uireset", "حذف تغییرات دکمه‌ها", "Reset button changes", LEVEL_SENIOR, False, True, "فقط مالک"),

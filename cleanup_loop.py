@@ -489,6 +489,8 @@ async def cleanup_loop(bot: Bot, db, interval: int = 3600):
             if due:
                 await asyncio.to_thread(db.set_setting, "expired_cleanup_last_run", _utcnow().isoformat())
             await delete_inactive_configs_once(bot, db)
+            import end_watch
+            await end_watch.run_once(bot, db)
         except asyncio.CancelledError:
             raise
         except Exception:

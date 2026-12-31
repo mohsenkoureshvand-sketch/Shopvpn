@@ -16,6 +16,7 @@ import inbound_picker
 import slash_menu
 import slim_buttons
 import step_back
+import end_watch_admin
 import text_edit
 import stickers
 from i18n import tr
@@ -388,6 +389,7 @@ def install(bot, dp, db, owner_id, is_main_bot: bool = True) -> None:
     dp.message.outer_middleware(SlashMiddleware(db))
     bot.session.middleware(OverrideMiddleware(state))
     text_edit.install(bot, dp, db, owner_id)
+    dp.include_router(end_watch_admin.create_router(db, owner_id))
     stickers.install(bot, dp, db, owner_id)
     step_back.install(bot, dp, db)
     slim_buttons.install(bot, dp, db, owner_id)

@@ -97,6 +97,16 @@ def _random_tail(length: int = 4) -> str:
     return "".join(random.choices(string.ascii_lowercase + string.digits, k=length))
 
 
+_WORDS = ("Shahin", "Simorgh", "Palang", "Tondar", "Setare", "Darya", "Aseman", "Kavir", "Atash",
+          "Falcon", "Tiger", "Rocket", "Comet", "Ocean", "Storm", "Aurora", "Phoenix", "Nova")
+
+
+def friendly_name(tg_id, attempt: int = 0) -> str:
+    """اسم خودکار بامعنی: یک کلمه + چهار رقم آخر آیدی (و در صورت تکراری بودن، دو رقم دیگر)."""
+    name = f"{random.choice(_WORDS)}{JOINER}{int(tg_id or 0) % 10000:04d}"
+    return f"{name}{random.randint(10, 99)}" if attempt else name
+
+
 def _join(*parts) -> str:
     return JOINER.join(p for p in parts if p)
 
@@ -117,7 +127,7 @@ def build_username(db, server, tg_id, user_name: str = "", unit_index: int = 0, 
         name = f"{name}{JOINER}{unit_index + 1}"
     needs_name = MODES[mode][1]
     if needs_name and not name:
-        name = "u" + _random_tail(8)
+        name = friendly_name(tg_id)
 
     def counter() -> str:
         return str(db.next_panel_naming_counter(int(server["id"]))).zfill(COUNTER_WIDTH)
