@@ -2,8 +2,8 @@
 """دکمه‌های باریک داخل خود پیام (دکمه‌های Rich Message، Bot API 10.3).
 
 کیبورد شیشه‌ای هر پیام متنی در لحظه‌ی ارسال به ردیف دکمه‌ی داخل پیام تبدیل می‌شود.
-پیش‌فرض خاموش است (/slim). در حالت خودکار، فقط برای کاربری فعال می‌شود که دکمه‌ی داخل
-پیام آزمایشی را زده باشد (تلگرام قدیمی آن دکمه را ندارد و سبک قبلی می‌ماند). اگر تلگرام نپذیرد، همان پیام با دکمه‌ی معمولی فرستاده می‌شود.
+پیش‌فرض خاموش است (/slim) و فقط مالک آن را روشن یا خاموش می‌کند؛ «/slim آیدی‌عددی» همان کاربر را
+به سبک قبلی برمی‌گرداند (یا دوباره جدید می‌کند). اگر تلگرام نپذیرد، دکمه‌ی معمولی فرستاده می‌شود.
 پیام‌های عکس‌دار و صفحه‌های مدیریت دست نمی‌خورند.
 """
 import html
@@ -25,10 +25,8 @@ from invoice import md_to_html
 log = logging.getLogger("slim_buttons")
 
 SETTING = "slim_buttons_mode"
-MODES = (("off", "🔴 خاموش"), ("owner", "👤 فقط خودم (آزمایشی)"), ("all", "🌐 خودکار: هر کسی تلگرامش پشتیبانی کند"))
-OK_KEY, ASKED_KEY = "slim_ok_{}", "slim_asked_{}"
-PROBE = "✨ ظاهر تازه‌ی دکمه‌ها آماده است.\nبرای فعال شدن، دکمه‌ی زیر را بزنید."
-PROBE_BUTTON = "✅ فعال کن"
+MODES = (("off", "🔴 خاموش"), ("owner", "👤 فقط خودم (آزمایشی)"), ("all", "🌐 برای همه"))
+CLASSIC_KEY = "slim_classic_{}"  # کاربرانی که مالک برایشان سبک قبلی گذاشته
 # صفحه‌های مدیریت متن پیام را دوباره می‌خوانند و ویرایش می‌کنند؛ معمولی می‌مانند
 ADMIN_PREFIXES = ("adm", "uie:", "uic:", "stk:", "slim:", "txe:c")
 ACTIONS = ("callback_data", "url", "web_app", "login_url", "switch_inline_query",
@@ -228,7 +226,7 @@ class Slim(BaseRequestMiddleware):
             return False
         mode = self.db.get_setting(SETTING, "off")
         if mode == "all":
-            return self.db.get_setting(OK_KEY.format(chat_id), "0") == "1"
+            return self.db.get_setting(CLASSIC_KEY.format(chat_id), "0") != "1"
         return mode == "owner" and chat_id == self.owner
 
     def remember(self, chat_id, message_id, source, markup):
@@ -338,33 +336,6 @@ class _Restore(BaseMiddleware):
         return await handler(event, data)
 
 
-async def send_probe(bot, db, chat_id: int) -> None:
-    """پیام آزمایشی؛ فقط تلگرام جدید دکمه‌اش را نشان می‌دهد."""
-    button = [InlineKeyboardButton(text=PROBE_BUTTON, callback_data="slimok")]
-    try:
-        await bot(SendSlim(chat_id=chat_id, rich_message=rich_message(html.escape(PROBE), [button])))
-    except Exception as exc:
-        log.warning("پیام آزمایشی دکمه‌ی باریک فرستاده نشد: %s", exc)
-        return
-    db.set_setting(ASKED_KEY.format(chat_id), "1")
-
-
-class _Offer(BaseMiddleware):
-    """بعد از اولین /start هر کاربر، یک بار پیام آزمایشی فرستاده می‌شود."""
-
-    def __init__(self, db):
-        self.db = db
-
-    async def __call__(self, handler, event, data):
-        result = await handler(event, data)
-        chat = getattr(event, "chat", None)
-        if ((getattr(event, "text", None) or "").startswith("/start") and chat is not None
-                and chat.type == "private" and self.db.get_setting(SETTING, "off") == "all"
-                and self.db.get_setting(ASKED_KEY.format(chat.id), "0") != "1"):
-            await send_probe(data.get("bot"), self.db, chat.id)
-        return result
-
-
 def _menu(mode: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=("✅ " if key == mode else "") + title, callback_data=f"slim:{key}")]
@@ -372,9 +343,8 @@ def _menu(mode: str) -> InlineKeyboardMarkup:
 
 
 ABOUT = ("▫️ دکمه‌های باریک داخل پیام\n\n"
-         "اول «فقط خودم» را بزنید و امتحان کنید. بعد «خودکار» را بزنید: هر کاربر بعد از /start "
-         "یک پیام آزمایشی می‌گیرد و فقط اگر دکمه‌اش را بزند سبک جدید می‌بیند.\n"
-         "هر کاربر با /style می‌تواند سبک را عوض کند.")
+         "اول «فقط خودم» را بزنید و امتحان کنید؛ بعد «برای همه».\n"
+         "تلگرام‌های قدیمی ممکن است این پیام‌ها را نشان ندهند. برای یک کاربر خاص سبک قبلی: /slim آیدی‌عددی")
 
 
 def create_router(db, owner_id) -> Router:
@@ -382,6 +352,17 @@ def create_router(db, owner_id) -> Router:
 
     @router.message(Command("slim"), F.from_user.id == owner_id)
     async def slim_menu(message: Message):
+        parts = (message.text or "").split()
+        if len(parts) > 1:
+            if not parts[1].isdigit():
+                await message.answer("آیدی عددی کاربر را بفرستید؛ مثلا: /slim 123456789", parse_mode=None)
+                return
+            uid = int(parts[1])
+            classic = db.get_setting(CLASSIC_KEY.format(uid), "0") != "1"
+            db.set_setting(CLASSIC_KEY.format(uid), "1" if classic else "0")
+            await message.answer(f"کاربر {uid}: " + ("سبک قبلی دکمه‌ها ✅" if classic else "دکمه‌های باریک ✅"),
+                                 parse_mode=None)
+            return
         await message.answer(ABOUT, reply_markup=_menu(db.get_setting(SETTING, "off")), parse_mode=None)
 
     @router.callback_query(F.data.startswith("slim:"), F.from_user.id == owner_id)
@@ -395,28 +376,6 @@ def create_router(db, owner_id) -> Router:
                 log.debug("menu unchanged", exc_info=True)
         await call.answer("ذخیره شد")
 
-    @router.callback_query(F.data == "slimok")
-    async def slim_accept(call: CallbackQuery):
-        db.set_setting(OK_KEY.format(call.from_user.id), "1")
-        await call.answer("فعال شد ✅", show_alert=False)
-        try:
-            await call.message.delete()
-        except Exception:
-            log.debug("could not delete the probe", exc_info=True)
-        await call.message.answer("✅ دکمه‌های جدید فعال شد. برای دیدن‌شان /start را بزنید.\n"
-                                  "برگشت به سبک قبلی: /style", parse_mode=None)
-
-    @router.message(Command("style"), F.chat.type == "private")
-    async def style(message: Message):
-        uid = message.from_user.id
-        if db.get_setting(OK_KEY.format(uid), "0") == "1":
-            db.set_setting(OK_KEY.format(uid), "0")
-            await message.answer("سبک قبلی دکمه‌ها فعال شد. /start", parse_mode=None)
-        elif db.get_setting(SETTING, "off") == "all":
-            await send_probe(message.bot, db, message.chat.id)
-        else:
-            await message.answer("فعلاً فقط سبک معمولی دکمه‌ها فعال است.", parse_mode=None)
-
     return router
 
 
@@ -425,5 +384,4 @@ def install(bot, dp, db, owner_id) -> None:
     slim = Slim(db, owner_id)
     bot.session.middleware(slim)
     dp.callback_query.outer_middleware(_Restore(slim))
-    dp.message.outer_middleware(_Offer(db))
     dp.include_router(create_router(db, owner_id))

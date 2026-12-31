@@ -21,7 +21,6 @@ USER_COMMANDS = (
     ("charge", "شارژ کیف پول", "Top up wallet", False, True, ""),
     ("help", "راهنما و آموزش", "Help and tutorials", False, True, ""),
     ("language", "تغییر زبان", "Change language", False, True, ""),
-    ("style", "تغییر سبک دکمه‌ها", "Button style", False, False, ""),
     ("smartsub", "لینک اشتراک هوشمند", "Smart subscription link", False, True, "حداقل دو سرویس فعال لازم است"),
     ("myssh", "اطلاعات سرویس‌های SSH من", "My SSH accounts", False, True, "فقط در گفتگوی خصوصی"),
     ("payg", "پرداخت به‌ازای مصرف", "Pay as you go", True, True, ""),
