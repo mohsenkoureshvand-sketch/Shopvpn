@@ -45,6 +45,7 @@ ADMIN_COMMANDS = (
     ("stickers", "فهرست استیکرها", "List stickers", LEVEL_SENIOR, False, True, "فقط مالک"),
     ("firstbuy", "تخفیف خرید اول", "First purchase discount", LEVEL_SENIOR, False, True, "فقط مالک"),
     ("desc", "توضیحات پلن‌ها", "Plan descriptions", LEVEL_SENIOR, False, True, "فقط مالک"),
+    ("slim", "دکمه‌های باریک داخل پیام", "Slim in-message buttons", LEVEL_SENIOR, False, True, "فقط مالک"),
     ("table", "جدول محصولات", "Product table", LEVEL_SENIOR, False, True, "فقط مالک"),
     ("text", "تغییر متن بخش‌ها", "Change section text", LEVEL_SENIOR, False, True, "فقط مالک"),
     ("texts", "فهرست متن‌ها", "List texts", LEVEL_SENIOR, False, True, "فقط مالک"),

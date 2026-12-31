@@ -14,6 +14,7 @@ import bot_commands
 import first_buy_admin
 import inbound_picker
 import slash_menu
+import slim_buttons
 import step_back
 import stickers
 from i18n import tr
@@ -387,6 +388,7 @@ def install(bot, dp, db, owner_id, is_main_bot: bool = True) -> None:
     bot.session.middleware(OverrideMiddleware(state))
     stickers.install(bot, dp, db, owner_id)
     step_back.install(bot, dp, db)
+    slim_buttons.install(bot, dp, db, owner_id)
     dp.include_router(first_buy_admin.create_router(db, owner_id))
     dp.include_router(create_router(state))
     dp.include_router(inbound_picker.create_router(db, is_main_bot))
