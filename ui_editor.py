@@ -16,6 +16,7 @@ import inbound_picker
 import slash_menu
 import slim_buttons
 import step_back
+import text_edit
 import stickers
 from i18n import tr
 import ui_overrides as ui
@@ -386,6 +387,7 @@ def install(bot, dp, db, owner_id, is_main_bot: bool = True) -> None:
     state.is_main_bot = is_main_bot
     dp.message.outer_middleware(SlashMiddleware(db))
     bot.session.middleware(OverrideMiddleware(state))
+    text_edit.install(bot, dp, db, owner_id)
     stickers.install(bot, dp, db, owner_id)
     step_back.install(bot, dp, db)
     slim_buttons.install(bot, dp, db, owner_id)
